@@ -113,8 +113,9 @@ export function drawBlueprintCanvas(
   ctx.fillRect(0, 0, cssW, cssH);
 
   drawGrid(ctx, vp, cssW, cssH, state.unit);
-  drawRooms(ctx, map, vp, cssW, cssH, state);
+  drawRoomFloors(ctx, map, vp, cssW, cssH, state);
   drawFurniture(ctx, map, vp, cssW, cssH, state.selectedFurnitureId);
+  drawRoomLabels(ctx, map, vp, cssW, cssH, state);
   drawSnapGuides(ctx, vp, cssW, cssH, state.snapGuides);
   const labelHits = drawWalls(ctx, map, vp, cssW, cssH, state);
   drawOpenings(ctx, map, vp, cssW, cssH, state);
@@ -229,7 +230,7 @@ function drawGrid(
   ctx.stroke();
 }
 
-function drawRooms(
+function drawRoomFloors(
   ctx: CanvasRenderingContext2D,
   map: ApartmentMap,
   vp: Viewport2D,
@@ -256,7 +257,20 @@ function drawRooms(
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
+  }
+}
 
+function drawRoomLabels(
+  ctx: CanvasRenderingContext2D,
+  map: ApartmentMap,
+  vp: Viewport2D,
+  cssW: number,
+  cssH: number,
+  state: EditorOverlayState,
+) {
+  for (const room of map.rooms) {
+    if (room.points.length < 3) continue;
+    const isSelected = room.id === state.selectedRoomId;
     const labelPt = roomLabelPoint(room.points);
     const areaText = formatArea(polygonArea(room.points), state.unit);
     const areaFont = "500 11px system-ui, -apple-system, sans-serif";
@@ -266,14 +280,22 @@ function drawRooms(
     const halfW = (Math.max(areaWidth, ctx.measureText(room.name).width) / 2 + 2) / vp.scale;
     // Include both baselines at -7 and +9 pixels and a little clearance.
     const halfD = 17 / vp.scale;
-    const clearZ = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
+    const candidates = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
       .map(step => labelPt.z + step * 44 / vp.scale)
-      .find(z => isPointInPolygon(labelPt.x, z, room.points) &&
+      .filter(z => isPointInPolygon(labelPt.x, z, room.points) &&
         [-halfW, halfW].every(dx => [-halfD, halfD].every(dz =>
-          isPointInPolygon(labelPt.x + dx, z + dz, room.points))) &&
-        !hitFurniture(map.furniture, labelPt.x, z, halfW, halfD));
-    const sp = worldToScreen(vp, cssW, cssH, labelPt.x, clearZ ?? labelPt.z);
+          isPointInPolygon(labelPt.x + dx, z + dz, room.points))));
+    const clearZ = candidates.find(z => !hitFurniture(map.furniture, labelPt.x, z, halfW, halfD));
+    // Keep the center free for the furniture name if the whole room is occupied.
+    const z = clearZ ?? candidates.find(z => z !== labelPt.z) ?? labelPt.z;
+    const sp = worldToScreen(vp, cssW, cssH, labelPt.x, z);
 
+    if (clearZ === undefined) {
+      // Keep both lines legible over furniture when the room has no clear spot.
+      ctx.fillStyle = "#f6f4ee";
+      const w = halfW * vp.scale + 3;
+      ctx.fillRect(sp.sx - w, sp.sy - 16, 2 * w, 33);
+    }
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = isSelected ? "#17513d" : "#2f3a34";
