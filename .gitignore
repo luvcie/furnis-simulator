@@ -2,3 +2,8 @@
 /node_modules/
 /reference/
 /unpacked-assets/
+
+# Local inventory exports can contain personal photos and 3D models.
+*.apartment.json
+furnis-reference*.json
+*.suggestions.json
