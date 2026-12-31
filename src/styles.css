@@ -1,0 +1,208 @@
+@import "./viewer/theme.css";
+@import "./viewer/loading.css";
+
+#apartment-picker {
+  height: 100%;
+  overflow: auto;
+  background: #f5f3ee;
+}
+#apartment-form {
+  width: min(100% - 40px, 620px);
+  margin: 0 auto;
+  padding: clamp(32px, 9vh, 85px) 0 42px;
+}
+#apartments-title {
+  color: var(--green);
+  font:
+    normal clamp(28px, 5vw, 36px) / 1.12 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+}
+#app-mount {
+  height: 100%;
+  width: 100%;
+}
+#app-mount[hidden] {
+  display: none;
+}
+#apartment-options {
+  display: grid;
+  gap: 8px;
+  max-width: 400px;
+  margin: 18px 0 14px;
+}
+.apartment-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.apartment-row .apartment-card {
+  flex: 1;
+  min-width: 0;
+}
+.apartment-row-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.apartment-icon-btn {
+  flex: 1;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.apartment-icon-btn:hover {
+  border-color: #9baa9d;
+  background: #fff;
+}
+.apartment-icon-btn.danger:hover {
+  border-color: #c98680;
+  color: #a6342c;
+  background: #fdf2f1;
+}
+.picker-create-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 24px;
+}
+.picker-create-btn {
+  padding: 9px 14px;
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  background: var(--green);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.picker-create-btn:hover {
+  background: #1d4a3a;
+}
+.picker-create-btn.secondary {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
+}
+.picker-create-btn.secondary:hover {
+  border-color: #9baa9d;
+  background: #fff;
+}
+.apartment-card {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  min-height: 74px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  text-align: left;
+}
+.apartment-card:hover {
+  border-color: #9baa9d;
+  background: #fff;
+}
+.apartment-card img {
+  flex: none;
+  width: 80px;
+  height: 54px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.apartment-card-details {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.apartment-card-details strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+.apartment-card-arrow {
+  margin-inline-start: auto;
+  color: var(--green);
+  font-size: 18px;
+}
+.picker-graphics {
+  position: relative;
+  width: fit-content;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.picker-graphics legend {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#picker-graphics-options {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.picker-graphics-choice {
+  position: relative;
+  cursor: pointer;
+}
+.picker-graphics-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.picker-graphics-choice span {
+  display: block;
+  padding: 8px 14px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.picker-graphics-choice input:checked + span {
+  background: var(--green);
+  color: white;
+}
+.picker-graphics-choice input:focus-visible + span {
+  outline: 3px solid #62948a;
+  outline-offset: 2px;
+}
+#picker-graphics-hint {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: min(250px, 100%);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0;
+  pointer-events: none;
+}
+.picker-graphics:hover #picker-graphics-hint,
+.picker-graphics:focus-within #picker-graphics-hint {
+  opacity: 1;
+}
+@media (hover: none) {
+  #picker-graphics-hint {
+    position: static;
+    width: auto;
+    padding: 6px 0 0;
+    background: transparent;
+    color: var(--muted);
+    opacity: 1;
+  }
+}
