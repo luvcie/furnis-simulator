@@ -76,7 +76,7 @@ export class ApartmentModels {
         this.placements.set(target, model);
         changed = true;
       }
-      if (changed && !this.removed.has(piece)) onReady(piece);
+      if (changed && !this.disposed && !this.removed.has(piece)) onReady(piece);
     }
   }
 

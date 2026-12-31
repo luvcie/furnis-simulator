@@ -72,6 +72,19 @@ test("a missing or invalid model falls back and closing during a read prevents a
   expect(called).toBeFalse();
 });
 
+test("disposing during the last belonging read suppresses a partially loaded piece", async () => {
+  const library = new ApartmentModels();
+  const piece = { ...desk, belongings: [{ ...mug, modelId: "other" }] };
+  const events: string[] = [];
+  await library.load("map", [piece], () => events.push("ready"), reason => events.push(reason),
+    async (_, id) => {
+      if (id === desk.modelId) return new Blob([tetrahedronGlb()]);
+      library.dispose();
+      throw new Error("Read interrupted");
+    });
+  expect(events).toEqual([]);
+});
+
 test("deleting an entry during a pending load neither loses a shared asset nor restores a removed piece", async () => {
   const library = new ApartmentModels();
   const second = { ...desk, id: "another", belongings: [] };
