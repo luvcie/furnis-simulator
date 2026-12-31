@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["bun", "node"]
   },
-  "include": ["src/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "vite.config.ts"]
 }
