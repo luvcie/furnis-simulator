@@ -41,21 +41,6 @@ export function deleteCustomMap(id: string, storage?: Pick<Storage, "getItem" | 
   store?.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(remaining));
 }
 
-export function exportCustomMapJson(map: ApartmentMap): string {
-  return JSON.stringify(map, null, 2);
-}
-
-export function importCustomMapJson(raw: string): ApartmentMap | null {
-  try {
-    const parsed = JSON.parse(raw);
-    const normalized = normalizeApartmentMap(parsed);
-    if (!normalized) return null;
-    return { ...normalized, id: createId("apt"), updatedAt: Date.now() };
-  } catch {
-    return null;
-  }
-}
-
 /** A clean French-style 1-bedroom (T2, ~48 m²) starter template. */
 export function createStarterOneBedroom(name = "1-Bedroom Starter"): ApartmentMap {
   const t = 0.16;

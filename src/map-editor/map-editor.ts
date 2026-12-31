@@ -1,3 +1,10 @@
+import { openInventory } from "../inventory/editor.ts";
+import { attachmentIds, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
+import { deleteModels } from "../models/storage.ts";
+import { exportPlan } from "./export.ts";
+import { importApartmentFile } from "../photos/backup.ts";
+import { deletePhotos } from "../photos/storage.ts";
+import { createFurniture, hitFurniture, renderFurnitureInspector, renderFurnitureList } from "./furniture.ts";
 import { finishPalettes } from "../design/finishes.ts";
 import {
   clampOpeningOffset,
@@ -18,15 +25,14 @@ import {
   FLOOR_MATERIALS,
   type ApartmentMap,
   type FloorMaterial,
+  type MapFurnitureItem,
   type MapOpening,
   type MapWall,
 } from "../maps/schema.ts";
 import {
   createStarterAngledLoft,
   createStarterOneBedroom,
-  exportCustomMapJson,
   getCustomMap,
-  importCustomMapJson,
   saveCustomMap,
 } from "../maps/storage.ts";
 import {
@@ -48,7 +54,7 @@ import {
 } from "./canvas-view.ts";
 import "./editor.css";
 
-type ToolMode = "select" | "wall" | "door" | "window" | "measure";
+type ToolMode = "furnish" | "select" | "wall" | "door" | "window" | "measure";
 type AngleSnapMode = "ortho" | "45" | "free";
 
 export interface MapEditorCallbacks {
@@ -62,14 +68,21 @@ export function mountMapEditor(
   container: HTMLElement,
   initialMapId: string | null,
   callbacks: MapEditorCallbacks,
+  initialPieceId?: string,
 ): () => void {
   const existing = initialMapId ? getCustomMap(initialMapId) : null;
   let map: ApartmentMap = existing ? cloneMap(existing) : createBlankMap("My apartment");
+  // Only release files this editor has seen. Another tab can have an unsaved draft.
+  const attachments = attachmentIds(map);
   let unit: UnitSystem = readUnitSystem();
   let tool: ToolMode = map.walls.length === 0 ? "wall" : "select";
   let angleSnap: AngleSnapMode = "ortho";
   let gridSnapEnabled = true;
 
+  let selectedFurnitureId = initialPieceId ?? null;
+  let pieceKind = "desk";
+  let draggingPiece: { item: MapFurnitureItem; dx: number; dz: number; moved: boolean } | null = null;
+  let closeInventory: (() => void) | undefined;
   let selectedWallId: string | null = null;
   let selectedOpeningId: string | null = null;
   let selectedRoomId: string | null = null;
@@ -148,6 +161,10 @@ export function mountMapEditor(
           <button type="button" class="me-tool" data-tool="window" title="Place window on wall (N)">
             <span class="me-tool-icon">🪟</span><span>Window</span><kbd>N</kbd>
           </button>
+          <button type="button" class="me-tool" data-tool="furnish" title="Place furniture and add belongings (B)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v4H3zM5 10v10m14-10v10M5 15h6v-5"/></svg>
+            <span>Furnish</span><kbd>B</kbd>
+          </button>
           <button type="button" class="me-tool" data-tool="measure" title="Measure distance (M)">
             <span class="me-tool-icon">📏</span><span>Ruler</span><kbd>M</kbd>
           </button>
@@ -211,9 +228,17 @@ export function mountMapEditor(
     }, 2400);
   }
 
+  let saved = !!existing;
   function persist() {
-    if (map.walls.length > 0 || existing) {
+    if (!saved && !map.walls.length && !map.furniture.length) return true;
+    try {
       map = saveCustomMap(map);
+      if (!saved) history.replaceState(null, "", `?editor=${encodeURIComponent(map.id)}`);
+      saved = true;
+      return true;
+    } catch {
+      showToast("Could not save. Export a backup before leaving.");
+      return false;
     }
   }
 
@@ -262,7 +287,7 @@ export function mountMapEditor(
     });
     undoBtn.disabled = undoStack.length === 0;
     redoBtn.disabled = redoStack.length === 0;
-    emptyBanner.hidden = map.walls.length > 0;
+    emptyBanner.hidden = map.walls.length > 0 || map.furniture.length > 0 || tool === "furnish";
 
     lengthForm.hidden = !(tool === "wall" && draftStart);
     lengthInput.placeholder = unit === "metric" ? "e.g. 4.25m or 425cm" : `e.g. 12' 6"`;
@@ -271,14 +296,15 @@ export function mountMapEditor(
       ? "grabbing"
       : spaceHeld
         ? "grab"
-        : tool === "wall" || tool === "measure"
+        : tool === "wall" || tool === "measure" || tool === "furnish"
           ? "crosshair"
           : tool === "door" || tool === "window"
             ? "copy"
             : "default";
 
     const tip =
-      tool === "wall"
+      tool === "furnish" ? "Choose furniture in the sidebar, then click to place it."
+      : tool === "wall"
         ? draftStart
           ? "Move to aim & type exact length + Enter (or click). Hold Shift for free angle. Esc finishes."
           : "Click anywhere to start a wall chain. Hold Shift for angled walls."
@@ -296,6 +322,7 @@ export function mountMapEditor(
   function renderCanvas() {
     labelHits = drawBlueprintCanvas(canvas, map, viewport, {
       unit,
+      selectedFurnitureId,
       selectedWallId,
       selectedOpeningId,
       selectedRoomId,
@@ -437,6 +464,7 @@ export function mountMapEditor(
     );
 
     map.walls.push(newWall);
+    selectedFurnitureId = null;
     selectedWallId = newWall.id;
     selectedOpeningId = null;
     selectedRoomId = null;
@@ -585,7 +613,40 @@ export function mountMapEditor(
     }
   }
 
+  function selectFurniture(item: MapFurnitureItem) {
+    selectedWallId = selectedOpeningId = selectedRoomId = null;
+    selectedFurnitureId = item.id;
+    setTool("select");
+    renderInspector();
+    inspector.scrollTop = 0;
+  }
+
+  function updatePiece(next: MapFurnitureItem) {
+    const index = map.furniture.findIndex(piece => piece.id === next.id);
+    if (index < 0) return;
+    pushUndo();
+    map.furniture[index] = next;
+    commitChange(false);
+  }
+
+  function manageBelongings(item: MapFurnitureItem) {
+    closeInventory = openInventory({
+      mapId: map.id, item, attachments, ...furnitureSurface(item), units: unit, onSave: updatePiece,
+    });
+  }
+
   function deleteSelected() {
+    if (selectedFurnitureId) {
+      const item = map.furniture.find(piece => piece.id === selectedFurnitureId);
+      if (!item) return;
+      if ((item.belongings?.length || item.photoIds?.length || item.modelId) &&
+          !confirm("Remove this furniture, its belongings and attached files?")) return;
+      pushUndo();
+      map.furniture = map.furniture.filter(piece => piece !== item);
+      selectedFurnitureId = null;
+      commitChange(false);
+      return;
+    }
     if (selectedOpeningId) {
       pushUndo();
       map.openings = map.openings.filter((o) => o.id !== selectedOpeningId);
@@ -605,6 +666,26 @@ export function mountMapEditor(
   }
 
   function renderInspector() {
+    const piece = map.furniture.find(item => item.id === selectedFurnitureId);
+    if (piece || tool === "furnish") {
+      inspector.innerHTML = `${piece ? '<div class="me-card" id="me-piece"></div>' : ""}
+        <div class="me-card" id="me-furniture"></div>`;
+      if (piece) {
+        renderFurnitureInspector(inspector.querySelector("#me-piece")!, piece, unit, next => {
+          // A change on blur must keep the next click target mounted.
+          pushUndo();
+          Object.assign(piece, next);
+          persist();
+          syncToolbar();
+          renderCanvas();
+          const label = inspector.querySelectorAll("#me-furniture .me-room-item span:first-child")[map.furniture.indexOf(piece)];
+          if (label) label.textContent = furnitureLabel(piece);
+        }, () => manageBelongings(piece), deleteSelected, showToast);
+      }
+      bindFurnitureList();
+      return;
+    }
+
     const selectedWall = selectedWallId ? map.walls.find((w) => w.id === selectedWallId) ?? null : null;
     const selectedOpening = selectedOpeningId
       ? map.openings.find((o) => o.id === selectedOpeningId) ?? null
@@ -860,7 +941,7 @@ export function mountMapEditor(
         ? map.rooms
             .map((r) => {
               const swatch = FLOOR_MATERIALS[r.floor]?.swatch ?? "#ddd";
-              return `<button type="button" class="me-room-item" data-room-select="${r.id}" aria-current="${r.id === selectedRoomId}">
+              return `<button type="button" class="me-room-item" data-room-select="${escapeAttr(r.id)}" aria-current="${r.id === selectedRoomId}">
                 <span><i class="me-swatch" style="background:${swatch}"></i>${escapeHtml(r.name)}</span>
                 <span>${formatArea(polygonArea(r.points), unit)}</span>
               </button>`;
@@ -890,6 +971,7 @@ export function mountMapEditor(
           <select id="insp-palette">${paletteOptions}</select>
         </label>
       </div>
+      <div class="me-card" id="me-furniture"></div>
       <div class="me-card">
         <h3>Rooms</h3>
         <div class="me-room-list">${roomList}</div>
@@ -897,7 +979,16 @@ export function mountMapEditor(
     `;
   }
 
+  function bindFurnitureList() {
+    renderFurnitureList(inspector.querySelector("#me-furniture")!, map.furniture, tool === "furnish", pieceKind,
+      kind => {
+        pieceKind = kind;
+        if (tool !== "furnish") setTool("furnish");
+      }, selectFurniture);
+  }
+
   function bindSummaryHandlers() {
+    bindFurnitureList();
     const ceilEl = inspector.querySelector<HTMLInputElement>("#insp-ceiling");
     if (ceilEl) {
       ceilEl.onchange = () => {
@@ -964,6 +1055,7 @@ export function mountMapEditor(
       swing,
     };
     map.openings.push(opening);
+    selectedFurnitureId = null;
     selectedOpeningId = opening.id;
     selectedWallId = null;
     selectedRoomId = null;
@@ -1004,6 +1096,15 @@ export function mountMapEditor(
     }
     if (e.button !== 0) return;
 
+    if (tool === "furnish") {
+      const piece = createFurniture(pieceKind, round3(world.x), round3(world.z));
+      pushUndo();
+      map.furniture.push(piece);
+      selectFurniture(piece);
+      persist();
+      return;
+    }
+
     if (tool === "wall") {
       const snapped = snapWorldPoint(world, draftStart);
       if (!draftStart) {
@@ -1041,6 +1142,7 @@ export function mountMapEditor(
       return;
     }
 
+    selectedFurnitureId = null;
     // Select tool: check clickable wall length pills first!
     for (const hit of labelHits) {
       if (Math.abs(sx - hit.sx) <= hit.halfW && Math.abs(sy - hit.sy) <= hit.halfH) {
@@ -1093,6 +1195,13 @@ export function mountMapEditor(
       return;
     }
 
+    const piece = hitFurniture(map.furniture, world.x, world.z);
+    if (piece) {
+      selectFurniture(piece);
+      draggingPiece = { item: piece, dx: world.x - piece.x, dz: world.z - piece.z, moved: false };
+      return;
+    }
+
     // Check room polygon
     const room = map.rooms.find((r) => isPointInPolygon(world.x, world.z, r.points));
     selectedRoomId = room?.id ?? null;
@@ -1113,6 +1222,19 @@ export function mountMapEditor(
     }
 
     const world = screenToWorld(viewport, canvas.clientWidth, canvas.clientHeight, sx, sy);
+
+    if (draggingPiece) {
+      const { item, dx, dz } = draggingPiece;
+      if (!draggingPiece.moved) {
+        if (Math.hypot(world.x - dx - item.x, world.z - dz - item.z) * viewport.scale < 3) return;
+        pushUndo();
+        draggingPiece.moved = true;
+      }
+      item.x = round3(world.x - dx);
+      item.z = round3(world.z - dz);
+      renderCanvas();
+      return;
+    }
 
     if (draggingEndpoint) {
       const movedWallIds = new Set(draggingEndpoint.refs.map((r) => r.wallId));
@@ -1206,6 +1328,12 @@ export function mountMapEditor(
       syncToolbar();
       return;
     }
+    if (draggingPiece) {
+      const { moved } = draggingPiece;
+      draggingPiece = null;
+      if (moved) commitChange(false);
+      return;
+    }
     if (draggingEndpoint) {
       draggingEndpoint = null;
       snapPoint = null;
@@ -1232,6 +1360,7 @@ export function mountMapEditor(
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (document.querySelector("dialog[open]")) return;
     const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
     const inInput = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
 
@@ -1258,6 +1387,11 @@ export function mountMapEditor(
     }
 
     if (e.key === "Escape") {
+      if (tool === "furnish" || selectedFurnitureId) {
+        selectedFurnitureId = null;
+        setTool("select");
+        renderInspector();
+      }
       draftStart = null;
       draftEnd = null;
       draftTyped = "";
@@ -1307,6 +1441,7 @@ export function mountMapEditor(
     else if (k === "w") setTool("wall");
     else if (k === "d") setTool("door");
     else if (k === "n") setTool("window");
+    else if (k === "b") setTool("furnish");
     else if (k === "m") setTool("measure");
     else if (k === "f") fitView();
   }
@@ -1320,7 +1455,14 @@ export function mountMapEditor(
   }
 
   function setTool(next: ToolMode) {
+    const refresh = tool === "furnish" || next === "furnish" || (selectedFurnitureId && next !== "select");
     tool = next;
+    if (next !== "select") selectedFurnitureId = null;
+    if (next === "furnish") selectedWallId = selectedOpeningId = selectedRoomId = null;
+    if (refresh) {
+      renderInspector();
+      inspector.scrollTop = 0;
+    }
     if (next !== "wall") {
       draftStart = null;
       draftEnd = null;
@@ -1344,6 +1486,8 @@ export function mountMapEditor(
     if (!prev) return;
     redoStack.push(cloneMap(map));
     map = prev;
+    nameInput.value = map.name;
+    selectedFurnitureId = null;
     selectedWallId = null;
     selectedOpeningId = null;
     selectedRoomId = null;
@@ -1358,6 +1502,8 @@ export function mountMapEditor(
     if (!next) return;
     undoStack.push(cloneMap(map));
     map = next;
+    nameInput.value = map.name;
+    selectedFurnitureId = selectedWallId = selectedRoomId = selectedOpeningId = null;
     persist();
     syncToolbar();
     renderInspector();
@@ -1366,8 +1512,7 @@ export function mountMapEditor(
 
   // Wire toolbar buttons
   container.querySelector<HTMLButtonElement>("#me-back")!.onclick = () => {
-    persist();
-    callbacks.onBack();
+    if (persist()) callbacks.onBack();
   };
 
   nameInput.onchange = () => {
@@ -1426,34 +1571,34 @@ export function mountMapEditor(
     fitView();
   };
 
-  container.querySelector<HTMLButtonElement>("#me-export")!.onclick = () => {
-    const json = exportCustomMapJson(map);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${slugify(map.name)}.apartment.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Exported floor plan JSON");
-  };
+  container.querySelector<HTMLButtonElement>("#me-export")!.onclick = () =>
+    exportPlan(container.querySelector("#map-editor-root")!, map, showToast);
 
   container.querySelector<HTMLButtonElement>("#me-import")!.onclick = () => importFileInput.click();
   importFileInput.onchange = async () => {
     const file = importFileInput.files?.[0];
     importFileInput.value = "";
     if (!file) return;
-    const imported = importCustomMapJson(await file.text());
-    if (!imported) {
-      showToast("Could not read apartment JSON file");
-      return;
+    if ((map.furniture.length || map.walls.length) &&
+        !confirm("Replace this plan and inventory with the imported apartment? You can undo this in the editor.")) return;
+    try {
+      const imported = await importApartmentFile(file, map.id);
+      if (!canvas.isConnected) {
+        const ids = attachmentIds(imported);
+        await Promise.all([deletePhotos(imported.id, [...ids.photos]), deleteModels(imported.id, [...ids.models])]);
+        return;
+      }
+      pushUndo();
+      map = imported;
+      attachmentIds(imported, attachments);
+      selectedFurnitureId = selectedWallId = selectedRoomId = selectedOpeningId = null;
+      nameInput.value = map.name;
+      setTool("select");
+      commitChange(false);
+      fitView();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not import apartment");
     }
-    pushUndo();
-    map = { ...imported, id: map.id };
-    nameInput.value = map.name;
-    commitChange(false);
-    fitView();
-    showToast("Imported floor plan");
   };
 
   container.querySelector<HTMLButtonElement>("#me-open-3d")!.onclick = () => {
@@ -1462,8 +1607,7 @@ export function mountMapEditor(
       return;
     }
     refreshRoomsAuto();
-    map = saveCustomMap(map);
-    callbacks.onOpen3D(map);
+    if (persist()) callbacks.onOpen3D(map);
   };
 
   lengthForm.onsubmit = (e) => {
@@ -1489,6 +1633,7 @@ export function mountMapEditor(
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   const preventContext = (e: MouseEvent) => e.preventDefault();
   canvas.addEventListener("contextmenu", preventContext);
@@ -1500,13 +1645,27 @@ export function mountMapEditor(
 
   syncToolbar();
   renderInspector();
-  requestAnimationFrame(() => fitView());
+  const frame = requestAnimationFrame(() => fitView());
+  const initialPiece = map.furniture.find(piece => piece.id === initialPieceId);
+  if (initialPiece) manageBelongings(initialPiece);
 
   return () => {
+    cancelAnimationFrame(frame);
+    closeInventory?.();
+    const stored = getCustomMap(map.id);
+    if (stored) {
+      const keep = attachmentIds(stored);
+      void Promise.all([
+        deletePhotos(map.id, [...attachments.photos].filter(id => !keep.photos.has(id))),
+        deleteModels(map.id, [...attachments.models].filter(id => !keep.models.has(id))),
+      ])
+        .catch(error => console.warn("Attachment cleanup failed", error));
+    }
     resizeObserver.disconnect();
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", onPointerUp);
+    canvas.removeEventListener("pointercancel", onPointerUp);
     canvas.removeEventListener("wheel", onWheel);
     canvas.removeEventListener("contextmenu", preventContext);
     window.removeEventListener("keydown", onKeyDown);
@@ -1525,13 +1684,4 @@ function escapeAttr(value: string): string {
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "apartment"
-  );
 }

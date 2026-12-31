@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { Box3, Group, InstancedMesh, Mesh, Vector3 } from "three";
+import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
+import { tetrahedronGlb } from "../models/glb-fixture.ts";
+import { ApartmentModels } from "./detailed-models.ts";
+import { buildCustomFurnitureMesh } from "./furniture-mesh.ts";
+
+const mug: Belonging = {
+  id: "cup", kind: "mug", label: "Mug", color: "#977883", location: "top", modelId: "shared",
+  width: 0.12, depth: 0.1, height: 0.15, x: -0.3, z: 0.1, angle: Math.PI / 2,
+};
+const desk: MapFurnitureItem = {
+  kind: "desk", id: "table", x: 1, z: 2, angle: Math.PI / 2, modelId: "shared",
+  width: 1.6, depth: 0.8, height: 0.7,
+  belongings: [mug, { ...mug, id: "hidden", modelId: "unneeded", location: "inside" }],
+};
+
+test("a GLB can replace both proxies while sharing resources and preserving transforms", async () => {
+  const library = new ApartmentModels();
+  const reads: string[] = [];
+  const ready: MapFurnitureItem[] = [];
+  await library.load("map", [desk], piece => ready.push(piece), reason => { throw new Error(reason); },
+    async (_, id) => {
+      reads.push(id);
+      return new Blob([tetrahedronGlb()]);
+    });
+  expect(reads).toEqual(["shared"]);
+  expect(ready).toEqual([desk]);
+  const built = buildCustomFurnitureMesh(desk, "pearl", library);
+  const groups = built.group.children.filter(child => child instanceof Group);
+  expect(groups).toHaveLength(2);
+  expect(built.group.children).toHaveLength(3); // Desk, mug and ground shadow.
+  built.group.updateMatrixWorld();
+  const bounds = new Box3().setFromObject(groups[0], true);
+  expect(bounds.getSize(new Vector3()).toArray()).toEqual([expect.closeTo(0.8), expect.closeTo(0.7), expect.closeTo(1.6)]);
+  expect(bounds.min.y).toBeCloseTo(0);
+  bounds.setFromObject(groups[1], true);
+  expect(bounds.min.y).toBeCloseTo(0.7);
+  expect(bounds.max.y).toBeCloseTo(0.85);
+  expect(bounds.getCenter(new Vector3()).x).toBeCloseTo(1.1);
+  expect(bounds.getCenter(new Vector3()).z).toBeCloseTo(2.3);
+  const meshes = groups.map(group => group.getObjectByProperty("isMesh", true) as Mesh);
+  expect(meshes[0].geometry).toBe(meshes[1].geometry);
+  expect(meshes[1].userData.furnitureId).toBe("table");
+  let disposed = 0;
+  meshes[0].geometry.addEventListener("dispose", () => disposed++);
+  built.dispose();
+  expect(disposed).toBe(0);
+  library.remove(desk, ["shared"]);
+  library.dispose();
+  expect(disposed).toBe(1);
+});
+
+test("a missing or invalid model falls back and closing during a read prevents any later rebuild", async () => {
+  for (const file of [undefined, new Blob(["broken"])]) {
+    const library = new ApartmentModels();
+    const reasons: string[] = [];
+    await library.load("map", [desk], () => { throw new Error("Unexpected rebuild"); },
+      reason => reasons.push(reason), async () => file);
+    expect(reasons).toHaveLength(1);
+    const built = buildCustomFurnitureMesh(desk, "pearl", library);
+    expect(built.group.children.some(mesh => mesh instanceof InstancedMesh)).toBeTrue();
+    built.dispose();
+    library.dispose();
+  }
+  const library = new ApartmentModels();
+  let called = false;
+  const notify = () => { called = true; };
+  const load = library.load("map", [desk], notify, notify, async () => new Blob([tetrahedronGlb()]));
+  library.dispose();
+  await load;
+  expect(called).toBeFalse();
+});
+
+test("deleting an entry during a pending load neither loses a shared asset nor restores a removed piece", async () => {
+  const library = new ApartmentModels();
+  const second = { ...desk, id: "another", belongings: [] };
+  const ready: MapFurnitureItem[] = [];
+  let reads = 0;
+  const load = library.load("map", [desk, second], piece => ready.push(piece),
+    reason => { throw new Error(reason); }, async () => {
+      reads++;
+      return new Blob([tetrahedronGlb()]);
+    });
+  library.remove(desk, []);
+  await load;
+  expect(ready).toEqual([second]);
+  expect(reads).toBe(1);
+  library.dispose();
+});

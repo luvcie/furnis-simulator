@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { exportApartmentFile, importApartmentFile } from "../photos/backup.ts";
 import {
   buildWallCollisionBoxes,
   detectClosedRooms,
@@ -11,8 +12,6 @@ import {
   createStarterAngledLoft,
   createStarterOneBedroom,
   deleteCustomMap,
-  exportCustomMapJson,
-  importCustomMapJson,
   listCustomMaps,
   saveCustomMap,
 } from "./storage.ts";
@@ -98,15 +97,15 @@ describe("geometry", () => {
 });
 
 describe("storage & preview", () => {
-  test("saves, lists, exports, imports, and deletes custom maps", () => {
+  test("saves, lists, exports, imports, and deletes custom maps", async () => {
     const store = memoryStorage();
     const map = createStarterOneBedroom("Paris Studio");
     saveCustomMap(map, store);
     expect(listCustomMaps(store).length).toBe(1);
     expect(listCustomMaps(store)[0].name).toBe("Paris Studio");
 
-    const json = exportCustomMapJson(map);
-    const imported = importCustomMapJson(json);
+    const file = await exportApartmentFile(map);
+    const imported = await importApartmentFile(new File([file], "apartment.json"));
     expect(imported).not.toBeNull();
     expect(imported?.id).not.toBe(map.id);
     expect(imported?.walls.length).toBe(map.walls.length);

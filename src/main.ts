@@ -57,7 +57,7 @@ async function openApartment(apartment: ApartmentListing): Promise<void> {
   }
 }
 
-async function openMapEditor(mapId: string | null, pushUrl = true): Promise<void> {
+async function openMapEditor(mapId: string | null, pushUrl = true, pieceId?: string): Promise<void> {
   const picker = document.getElementById("apartment-picker");
   const mount = document.getElementById("app-mount");
   if (!picker || !mount) throw new Error("Missing app mount");
@@ -76,7 +76,7 @@ async function openMapEditor(mapId: string | null, pushUrl = true): Promise<void
   cleanupMountedView = mountMapEditor(mount, mapId, {
     onBack: () => navigateToPicker(),
     onOpen3D: (savedMap) => void openCustomViewer(savedMap.id, true),
-  });
+  }, pieceId);
 }
 
 async function openCustomViewer(mapId: string, pushUrl = true): Promise<void> {
@@ -103,7 +103,7 @@ async function openCustomViewer(mapId: string, pushUrl = true): Promise<void> {
   const { mountCustomApartmentViewer } = await import("./custom-viewer/custom-viewer.ts");
   cleanupMountedView = mountCustomApartmentViewer(mount, map, {
     onBack: () => navigateToPicker(),
-    onEditMap: (updatedMap) => void openMapEditor(updatedMap.id, true),
+    onEditMap: (updatedMap, pieceId) => void openMapEditor(updatedMap.id, true, pieceId),
   });
 }
 
