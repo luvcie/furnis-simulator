@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBlankMap } from "../src/maps/schema.ts";
@@ -45,5 +45,16 @@ test("a local proposal carries the original reference and leaves the source unto
   } finally {
     if (folder) await rm(folder, { recursive: true });
     await rm(dir, { recursive: true });
+  }
+});
+
+test("pack rejects a linked inventory manifest", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "furnis-link-"));
+  try {
+    await writeFile(join(folder, "plan.json"), JSON.stringify(createBlankMap()));
+    await symlink("plan.json", join(folder, "apartment.json"));
+    await expect(pack(folder)).rejects.toThrow();
+  } finally {
+    await rm(folder, { recursive: true });
   }
 });

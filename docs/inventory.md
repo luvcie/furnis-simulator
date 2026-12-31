@@ -24,7 +24,7 @@ The viewer loads detailed models on demand and skips items stored inside furnitu
 
 ## Keep a backup
 
-The floor plan and inventory live in browser storage. Photos are resized to JPEGs up to 1920 pixels on the longest edge and stored in IndexedDB on the same origin. Keep your original images. Changing browser, port or device will not transfer that data.
+The floor plan and inventory live in browser storage. Photos up to 25 MiB, 50 megapixels and 16,384 pixels per side are resized to JPEGs up to 1920 pixels on the longest edge and stored in IndexedDB on the same origin. Keep your original images. Changing browser, port or device will not transfer that data.
 
 Choose **Export** for a portable backup. Detailed 3D models are included by default. Reference photos are optional and start unchecked. Use **Import JSON** on the apartment picker to restore a separate copy. Backups have a limit of 64 MiB and 256 unique photos. Keep photo-inclusive backups private. The app does not upload them.
 

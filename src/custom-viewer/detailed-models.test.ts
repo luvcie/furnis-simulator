@@ -88,3 +88,22 @@ test("deleting an entry during a pending load neither loses a shared asset nor r
   expect(reads).toBe(1);
   library.dispose();
 });
+
+test("removing a loaded placement frees draw calls for a pending import", async () => {
+  const library = new ApartmentModels();
+  const pieces = ["first", "second", "third", "fourth"].map(id =>
+    ({ ...desk, id, modelId: id === "fourth" ? id : "shared", belongings: [] }));
+  const file = new Blob([tetrahedronGlb(doc => {
+    doc.meshes[0].primitives = Array(64).fill(doc.meshes[0].primitives[0]);
+  })]);
+  const ready: string[] = [];
+  const errors: string[] = [];
+  await library.load("map", pieces, piece => ready.push(piece.id), reason => errors.push(reason), async (_, id) => {
+    if (id === "fourth") library.remove(pieces[0], []);
+    return file;
+  });
+  expect(errors).toEqual([]);
+  expect(ready).toEqual(pieces.map(piece => piece.id));
+  expect(library.instantiate(pieces[1], mug, "second")).toBeDefined();
+  library.dispose();
+});

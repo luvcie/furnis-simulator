@@ -1,3 +1,5 @@
+import { checkPhotoSize } from "./dimensions.ts";
+
 // Legacy photos use [mapId, id, size]. Other media use an array as the
 // first key so old tabs cannot prune them as orphaned photos.
 type AssetScope = string | ["model", string];
@@ -91,6 +93,8 @@ export async function savePhoto(mapId: string, file: Blob, signal?: AbortSignal)
   signal?.throwIfAborted();
   if (!photoTypes.includes(file.type)) throw new Error("Choose an image such as a JPEG, PNG or WebP.");
   if (file.size > 25 * 1024 * 1024) throw new Error("Choose a photo under 25 MB.");
+  await checkPhotoSize(file);
+  signal?.throwIfAborted();
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error("Cannot decode this image. Try a JPEG or PNG.");
   });

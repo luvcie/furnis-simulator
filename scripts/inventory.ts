@@ -1,4 +1,5 @@
-import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readBackup } from "./read-backup.ts";
+import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -11,8 +12,7 @@ import { backupLimits, glbPrefix, jpegPrefix } from "../src/photos/backup.ts";
 const privateFile = { flag: "wx", mode: 0o600 };
 
 async function readPlan(path: string) {
-  if ((await stat(path)).size > backupLimits.bytes) throw new Error("Backup exceeds 64 MiB.");
-  const source = JSON.parse(await readFile(path, "utf8"));
+  const source = await readBackup(path);
   const map = normalizeApartmentMap(source);
   if (!map) throw new Error("Expected a Furnis apartment backup.");
   const ids = new Set(photoReferences(map).flatMap(entry => entry.photoIds!));

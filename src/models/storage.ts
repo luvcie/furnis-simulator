@@ -7,6 +7,10 @@ export async function saveModel(mapId: string, file: Blob, signal?: AbortSignal)
   const bytes = await file.arrayBuffer();
   signal?.throwIfAborted();
   validateGlb(bytes);
+  // Check the actual transformed scene before replacing a working attachment.
+  const { parseTemplate, disposeTemplate } = await import("./template.ts");
+  signal?.throwIfAborted();
+  disposeTemplate(await parseTemplate(bytes));
   // Persist the validated bytes, independent of the source file or browser MIME detection.
   const full = new Blob([bytes], { type: "model/gltf-binary" });
   return saveBlobs(["model", mapId], { full }, signal);

@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { constants } from "node:fs";
-import { open, writeFile } from "node:fs/promises";
+import { readBackup } from "./read-backup.ts";
+import { writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { parseSuggestions } from "../src/inventory/suggestions.ts";
@@ -26,37 +26,30 @@ const suggestedItem = z.strictObject({
 });
 
 async function readSnapshot(path: string) {
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > backupLimits.bytes) throw new Error("Choose a Furnis JSON file up to 64 MiB.");
-    const raw = JSON.parse(await file.readFile("utf8"));
-    const map = normalizeApartmentMap(raw);
-    if (!map?.furniture.length || !raw.id || raw.id !== map.id) throw new Error("Export a Furnis snapshot containing furniture.");
-    const photos = new Map<string, string>();
-    for (const entry of photoReferences(map)) {
-      for (const id of entry.photoIds!) {
-        const image = raw.embeddedPhotos?.[id];
-        if (typeof image !== "string" || !image.startsWith(jpegPrefix)) continue;
-        photos.set(id, image.slice(jpegPrefix.length));
-        if (photos.size > backupLimits.photos) throw new Error("Too many reference photos.");
-      }
+  const raw = await readBackup(path);
+  const map = normalizeApartmentMap(raw);
+  if (!map?.furniture.length || !raw.id || raw.id !== map.id) throw new Error("Export a Furnis snapshot containing furniture.");
+  const photos = new Map<string, string>();
+  for (const entry of photoReferences(map)) {
+    for (const id of entry.photoIds!) {
+      const image = raw.embeddedPhotos?.[id];
+      if (typeof image !== "string" || !image.startsWith(jpegPrefix)) continue;
+      photos.set(id, image.slice(jpegPrefix.length));
+      if (photos.size > backupLimits.photos) throw new Error("Too many reference photos.");
     }
-    const furniture = map.furniture.map(piece => ({
-      id: piece.id,
-      label: furnitureLabel(piece),
-      kind: piece.kind,
-      surface: furnitureSurface(piece),
-      height: piece.height && piece.height * (piece.scale ?? 1),
-      photoIds: piece.photoIds?.filter(id => photos.has(id)) ?? [],
-      belongings: piece.belongings?.map(({ modelId, photoIds, ...item }) => ({
-        ...item, photoIds: photoIds?.filter(id => photos.has(id)) ?? [],
-      })) ?? [],
-    }));
-    return { apartmentId: map.id, furniture, photos };
-  } finally {
-    await file.close();
   }
+  const furniture = map.furniture.map(piece => ({
+    id: piece.id,
+    label: furnitureLabel(piece),
+    kind: piece.kind,
+    surface: furnitureSurface(piece),
+    height: piece.height && piece.height * (piece.scale ?? 1),
+    photoIds: piece.photoIds?.filter(id => photos.has(id)) ?? [],
+    belongings: piece.belongings?.map(({ modelId, photoIds, ...item }) => ({
+      ...item, photoIds: photoIds?.filter(id => photos.has(id)) ?? [],
+    })) ?? [],
+  }));
+  return { apartmentId: map.id, furniture, photos };
 }
 
 async function start(path: string) {

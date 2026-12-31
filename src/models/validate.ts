@@ -1,3 +1,5 @@
+import { rasterSize } from "../photos/dimensions.ts";
+
 export const MAX_GLB_BYTES = 16 * 1024 * 1024;
 export const MAX_GLB_TRIANGLES = 100_000;
 
@@ -61,24 +63,7 @@ function readDocument(data: DataView): Document {
 }
 
 function imagePixels(data: DataView, type: string) {
-  let width = 0, height = 0;
-  if (type === "image/png" && data.byteLength >= 24 && data.getUint32(0) === 0x89504e47 &&
-      data.getUint32(4) === 0x0d0a1a0a && data.getUint32(12) === 0x49484452) {
-    width = data.getUint32(16);
-    height = data.getUint32(20);
-  } else if (type === "image/jpeg" && data.byteLength > 4 && data.getUint16(0) === 0xffd8) {
-    for (let i = 2; i + 9 <= data.byteLength && data.getUint8(i) === 0xff;) {
-      const marker = data.getUint8(i + 1);
-      const length = data.getUint16(i + 2);
-      check(length >= 2 && i + 2 + length <= data.byteLength);
-      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
-        height = data.getUint16(i + 5);
-        width = data.getUint16(i + 7);
-        break;
-      }
-      i += 2 + length;
-    }
-  }
+  const [width, height] = rasterSize(data, type);
   check(width && height && width <= 2048 && height <= 2048,
     "Use embedded PNG or JPEG textures up to 2048 pixels per side.");
   return width * height;
@@ -103,15 +88,30 @@ export function validateGlb(buffer: ArrayBuffer) {
       viewBytes += view.byteLength;
     }
     check(viewBytes <= 2 * MAX_GLB_BYTES, "The model uses too much geometry or texture memory.");
+    // Distinct accessors may upload separate GPU attributes even if their bytes overlap.
+    let attributeBytes = 0;
+    const interleaved = new Set<string>();
     for (const accessor of doc.accessors) {
       check(!accessor.sparse && integer(accessor.bufferView), "Export static geometry without sparse accessors.");
       const view = doc.bufferViews[accessor.bufferView];
-      const element = components[accessor.type] * bytes[accessor.componentType];
+      const alignment = bytes[accessor.componentType];
+      const element = components[accessor.type] * alignment;
       const stride = view?.byteStride ?? element;
       const offset = accessor.byteOffset ?? 0;
       check(view && integer(element) && integer(stride) && stride >= element && stride <= 252 &&
-        integer(offset) && integer(accessor.count) && accessor.count > 0 && accessor.count <= 300_000 &&
+        integer(offset) && offset % alignment === 0 && ((view.byteOffset ?? 0) + offset) % alignment === 0 &&
+        stride % alignment === 0 && integer(accessor.count) && accessor.count > 0 && accessor.count <= 300_000 &&
         offset + stride * (accessor.count - 1) + element <= view.byteLength);
+      if (stride !== element) {
+        // Match GLTFLoader's InterleavedBuffer cache and typed-array extent.
+        const slice = Math.floor(offset / stride);
+        check((slice + accessor.count) * stride <= view.byteLength && offset % stride + element <= stride);
+        const key = [accessor.bufferView, accessor.componentType, slice, accessor.count].join(":");
+        if (interleaved.has(key)) continue;
+        interleaved.add(key);
+      }
+      attributeBytes += stride * accessor.count;
+      check(attributeBytes <= 2 * MAX_GLB_BYTES, "The model uses too much geometry memory.");
     }
     check((doc.images?.length ?? 0) <= 16 && (doc.textures?.length ?? 0) <= 16,
       "Use up to 16 embedded textures.");
