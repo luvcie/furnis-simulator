@@ -1,0 +1,87 @@
+#loading {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  gap: 20px;
+  justify-items: center;
+  color: #234b3d;
+  background: #f5f3ee;
+}
+.loadingWord {
+  font-family: Georgia, serif;
+  font-size: 27px;
+  letter-spacing: -1px;
+}
+#loading span {
+  width: 145px;
+  background: #deded4;
+  height: 2px;
+  position: relative;
+  overflow: hidden;
+}
+#loading span:before {
+  content: "";
+  background: #3a6651;
+  position: absolute;
+  width: 55%;
+  height: 100%;
+  animation: load 1.48s infinite ease-in-out;
+}
+@keyframes load {
+  0% {
+    left: -60%;
+  }
+  100% {
+    left: 105%;
+  }
+}
+#loading.error {
+  max-width: none;
+  text-align: center;
+  padding: 30px;
+  line-height: 1.6;
+}
+#loading.error p {
+  max-width: 400px;
+}
+
+html[style*="--opening-image"] #loading:not(.error) {
+  background: #f5f3ee;
+  isolation: isolate;
+}
+html[style*="--opening-image"] #loading:not(.error)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#1b211d22, #1b211d55),
+    var(--opening-image) center/cover;
+  filter: blur(5px);
+  transform: scale(1.08);
+  z-index: -2;
+}
+html[style*="--opening-image"] #loading:not(.error)::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: min(310px, 90vw);
+  height: 124px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  border-radius: 18px;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+}
+html[style*="--opening-image"] #loading span::before {
+  left: 0;
+  width: var(--loaded, 1%);
+  animation: none;
+  transition: width 0.22s;
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading span::before {
+    transition: none;
+  }
+}

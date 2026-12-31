@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,height=device-height,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f7f6f1" />
+    <title>Apartments · Furnis Simulator</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main id="apartment-picker" aria-labelledby="apartments-title">
+      <form id="apartment-form" method="get">
+        <h1 id="apartments-title">Choose an apartment</h1>
+        <div id="apartment-options"></div>
+        <fieldset class="picker-graphics" aria-describedby="picker-graphics-hint">
+          <legend>Graphics</legend>
+          <div id="picker-graphics-options"></div>
+          <p id="picker-graphics-hint">
+            You can also change this inside the apartment under the three-dot menu → Settings.
+          </p>
+        </fieldset>
+      </form>
+      <noscript>Enable JavaScript to open the apartment.</noscript>
+    </main>
+    <div id="loading" hidden>
+      <div class="loadingWord"></div>
+      <span></span>
+    </div>
+    <div id="app-mount" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

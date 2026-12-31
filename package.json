@@ -1,0 +1,23 @@
+{
+  "name": "furnis-simulator",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun vite",
+    "build": "bun --bun vite build",
+    "preview": "bun --bun vite preview",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  }
+}
