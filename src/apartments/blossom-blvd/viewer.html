@@ -1,0 +1,76 @@
+<div id="app">
+  <main id="workspace">
+    <canvas
+      id="view"
+      tabindex="0"
+      aria-label="Apartment walkthrough. Use WASD to move and drag to look around."
+    ></canvas>
+    <canvas id="dissolve" aria-hidden="true" hidden></canvas>
+    <div id="planLabels" class="hud"></div>
+    <div id="top" class="hud">
+      <button
+        class="glass"
+        id="rooms"
+        data-action="rooms"
+        aria-haspopup="true"
+        aria-expanded="false"
+        title="Choose a room"
+      >
+        <span id="logo" aria-hidden="true"></span>
+        <span class="identity"
+          ><strong>2016 Blossom Blvd</strong
+          ><span><span id="roomName">Living room</span><span data-i="ChevronDown"></span></span
+        ></span>
+      </button>
+      <nav id="modes" class="glass" aria-label="Camera"></nav>
+      <div id="tools">
+        <div class="cluster glass" id="actions"></div>
+        <button id="design" class="pine" data-action="edit">
+          <span data-i="Armchair"></span><span>Redesign</span>
+        </button>
+      </div>
+    </div>
+    <div class="hud" id="mapbox">
+      <button
+        class="glass"
+        id="mapButton"
+        data-action="mode"
+        data-key="plan"
+        title="Open floor plan"
+        aria-label="Open floor plan"
+      >
+        <span id="graphic"></span><span data-i="Expand"></span>
+      </button>
+    </div>
+    <div class="hud" id="infoZone">
+      <div id="hints" class="glass" aria-hidden="true"></div>
+      <button id="help" class="glass" data-action="help" aria-label="Controls" title="Controls">?</button>
+    </div>
+    <div class="hud" id="cameraTools"><div class="glass" id="zoomTools"></div></div>
+    <nav id="looks" class="hud glass" aria-label="Layouts"></nav>
+    <div class="hud" id="stick">
+      <div id="stickPad" aria-label="Move"><i></i></div>
+    </div>
+    <section id="popover" class="glass hud" hidden></section>
+    <section id="comparison" hidden>
+      <canvas id="otherView"></canvas>
+      <div id="comparisonUi"></div>
+    </section>
+    <button
+      class="glass"
+      id="showTools"
+      data-action="present"
+      aria-label="Show controls"
+      title="Show controls"
+      hidden
+    >
+      <span data-i="Maximize2"></span>
+    </button>
+    <button id="destination" class="glass hud" data-action="stopWalk" title="Stop walking" hidden></button>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+  </main>
+  <aside id="panel" aria-label="Redesign" hidden></aside>
+  <input id="artUpload" type="file" accept="image/jpeg,image/webp,image/png" hidden />
+  <input id="import" type="file" accept=".json,application/json" hidden />
+  <dialog id="dialog"></dialog>
+</div>
