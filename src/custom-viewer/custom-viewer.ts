@@ -34,7 +34,7 @@ import {
   type ApartmentMap,
   type MapFurnitureItem,
 } from "../maps/schema.ts";
-import { saveCustomMap } from "../maps/storage.ts";
+import { MapConflictError, saveCustomMap } from "../maps/storage.ts";
 import { formatArea, formatLength, parseLength, readUnitSystem } from "../maps/units.ts";
 import {
   readGraphicsPreset,
@@ -218,7 +218,7 @@ export function mountCustomApartmentViewer(
     item.angle += (degrees * Math.PI) / 180;
     builtFurniture.get(item.id)!.group.rotation.y = item.angle;
     if (selectionOutline) selectionOutline.rotation.y = item.angle;
-    persistMap();
+    if (!persistMap()) return;
     markSceneChanged();
   }
 
@@ -227,7 +227,7 @@ export function mountCustomApartmentViewer(
         !confirm("Remove this furniture, its belongings and all attached photos and models?")) return;
     map.furniture = map.furniture.filter(f => f.id !== item.id);
     selectedItemId = null;
-    persistMap();
+    if (!persistMap()) return;
     removeMesh(item.id);
     const keep = attachmentIds(map);
     const unused = [item, ...(item.belongings ?? [])].flatMap(entry =>
@@ -266,7 +266,15 @@ export function mountCustomApartmentViewer(
   }
 
   function persistMap() {
-    map = saveCustomMap(map);
+    try {
+      map = saveCustomMap(map, undefined, map.updatedAt);
+      return true;
+    } catch (error) {
+      if (!(error instanceof MapConflictError)) throw error;
+      alert(`${error.message} Your last edit was not saved. Reopen the apartment to continue.`);
+      callbacks.onBack();
+      return false;
+    }
   }
 
   // Populate room jump dropdown
@@ -415,7 +423,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        persistMap();
+        if (!persistMap()) return;
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -449,7 +457,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        persistMap();
+        if (!persistMap()) return;
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -462,7 +470,7 @@ export function mountCustomApartmentViewer(
         const pal =
           (finishPalettes as Record<string, { wall: string }>)[map.palette] ?? finishPalettes.pearl;
         shell.wallMaterial.color.set(pal.wall);
-        persistMap();
+        if (!persistMap()) return;
         rebuildFurniture();
       };
     }
@@ -489,14 +497,14 @@ export function mountCustomApartmentViewer(
             return;
           }
           selected.scale = s;
-          persistMap();
+          if (!persistMap()) return;
           rebuildFurniture(selected);
         }
       };
       const colorEl = panel.querySelector<HTMLInputElement>("#cv-sel-color")!;
       colorEl.onchange = () => {
         selected.color = colorEl.value;
-        persistMap();
+        if (!persistMap()) return;
         rebuildFurniture(selected);
       };
     }

@@ -23,13 +23,22 @@ export function getCustomMap(id: string, storage?: Pick<Storage, "getItem">): Ap
   return listCustomMaps(storage).find((map) => map.id === id) ?? null;
 }
 
+export class MapConflictError extends Error {}
+
 export function saveCustomMap(
   map: ApartmentMap,
   storage?: Pick<Storage, "getItem" | "setItem">,
+  expectedUpdatedAt?: number,
 ): ApartmentMap {
   const store = storage ?? globalThis.localStorage;
-  const updated: ApartmentMap = { ...map, updatedAt: Date.now() };
-  const all = listCustomMaps(store).filter((entry) => entry.id !== updated.id);
+  const maps = listCustomMaps(store);
+  const previous = maps.find(entry => entry.id === map.id);
+  if (expectedUpdatedAt !== undefined && previous?.updatedAt !== expectedUpdatedAt) {
+    throw new MapConflictError("This apartment changed or was deleted in another tab.");
+  }
+  // Two consecutive edits can land in the same millisecond.
+  const updated = { ...map, updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1) };
+  const all = maps.filter(entry => entry.id !== map.id);
   all.unshift(updated);
   store?.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(all));
   return updated;

@@ -34,6 +34,7 @@ import {
   createStarterAngledLoft,
   createStarterOneBedroom,
   getCustomMap,
+  MapConflictError,
   saveCustomMap,
 } from "../maps/storage.ts";
 import {
@@ -60,7 +61,7 @@ type AngleSnapMode = "ortho" | "45" | "free";
 
 export interface MapEditorCallbacks {
   onBack: () => void;
-  onOpen3D: (map: ApartmentMap) => void;
+  onOpen3D: (mapId: string) => void;
 }
 
 const MAX_HISTORY = 50;
@@ -232,20 +233,23 @@ export function mountMapEditor(
     }, 2400);
   }
 
-  let saved = !!existing;
+  // Undo and imports replace the draft, but they do not change its saved revision.
+  let savedAt = existing?.updatedAt;
   let saveFailed = false;
   function persist() {
     importRevision++;
-    if (!saved && !map.walls.length && !map.furniture.length) return true;
+    if (savedAt === undefined && !map.walls.length && !map.furniture.length) return true;
     try {
-      map = saveCustomMap(map);
-      if (!saved) history.replaceState(null, "", `?editor=${encodeURIComponent(map.id)}`);
-      saved = true;
+      map = saveCustomMap(map, undefined, savedAt);
+      if (savedAt === undefined) history.replaceState(null, "", `?editor=${encodeURIComponent(map.id)}`);
+      savedAt = map.updatedAt;
       saveFailed = false;
       return true;
-    } catch {
+    } catch (error) {
       saveFailed = true;
-      showToast("Could not save. Export a backup before leaving.");
+      showToast(error instanceof MapConflictError
+        ? `${error.message} Export your draft before reloading.`
+        : "Could not save. Export a backup before leaving.");
       return false;
     }
   }
@@ -1612,16 +1616,21 @@ export function mountMapEditor(
   };
 
   container.querySelector<HTMLButtonElement>("#me-open-3d")!.onclick = () => {
-    if (map.walls.length < 3) {
+    const stored = getCustomMap(map.id);
+    if (savedAt !== undefined && !stored) {
+      showToast("Apartment no longer available. Export your draft before reloading.");
+      return;
+    }
+    const useStored = !saveFailed && stored && stored.updatedAt !== savedAt;
+    if ((useStored ? stored : map).walls.length < 3) {
       showToast("Draw at least 3 walls before walking in 3D");
       return;
     }
-    // Navigation must not overwrite edits saved by a different tab.
-    if (saveFailed || getCustomMap(map.id)?.updatedAt === map.updatedAt) {
+    if (!useStored) {
       refreshRoomsAuto();
       if (!persist()) return;
     }
-    callbacks.onOpen3D(map);
+    callbacks.onOpen3D(map.id);
   };
 
   lengthForm.onsubmit = (e) => {

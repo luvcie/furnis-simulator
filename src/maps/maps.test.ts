@@ -97,6 +97,21 @@ describe("geometry", () => {
 });
 
 describe("storage & preview", () => {
+  test("a failed save can retry only while its last saved revision still exists", () => {
+    const store = memoryStorage();
+    const saved = saveCustomMap(createStarterOneBedroom(), store);
+    const draft = { ...saved, name: "Local draft" };
+    const full = { ...store, setItem() { throw new Error("Storage full"); } };
+    expect(() => saveCustomMap(draft, full, saved.updatedAt)).toThrow("Storage full");
+    const newer = saveCustomMap({ ...saved, name: "Other tab" }, store, saved.updatedAt);
+    expect(newer.updatedAt).toBeGreaterThan(saved.updatedAt);
+    expect(() => saveCustomMap(draft, store, saved.updatedAt)).toThrow("another tab");
+    expect(listCustomMaps(store)[0].name).toBe("Other tab");
+    deleteCustomMap(saved.id, store);
+    expect(() => saveCustomMap(newer, store, newer.updatedAt)).toThrow("another tab");
+    expect(listCustomMaps(store)).toEqual([]);
+  });
+
   test("saves, lists, exports, imports, and deletes custom maps", async () => {
     const store = memoryStorage();
     const map = createStarterOneBedroom("Paris Studio");

@@ -75,7 +75,7 @@ async function openMapEditor(mapId: string | null, pushUrl = true, pieceId?: str
   const { mountMapEditor } = await import("./map-editor/map-editor.ts");
   cleanupMountedView = mountMapEditor(mount, mapId, {
     onBack: () => navigateToPicker(),
-    onOpen3D: (savedMap) => void openCustomViewer(savedMap.id, true),
+    onOpen3D: (id) => void openCustomViewer(id, true),
   }, pieceId);
 }
 
