@@ -258,24 +258,28 @@ function drawRooms(
     }
 
     const labelPt = roomLabelPoint(room.points);
+    const areaText = formatArea(polygonArea(room.points), state.unit);
+    const areaFont = "500 11px system-ui, -apple-system, sans-serif";
+    ctx.font = areaFont;
+    const areaWidth = ctx.measureText(areaText).width;
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-    const textWidth = Math.max(50, ctx.measureText(room.name).width) / vp.scale;
-    // Keep room names legible when furniture occupies the center.
+    const halfW = (Math.max(areaWidth, ctx.measureText(room.name).width) / 2 + 2) / vp.scale;
+    // Include both baselines at -7 and +9 pixels and a little clearance.
+    const halfD = 17 / vp.scale;
     const clearZ = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
       .map(step => labelPt.z + step * 44 / vp.scale)
-      .find(z => [-0.5, 0, 0.5].every(offset => {
-        const x = labelPt.x + textWidth * offset;
-        return isPointInPolygon(x, z, room.points) && !hitFurniture(map.furniture, x, z);
-      }));
+      .find(z => isPointInPolygon(labelPt.x, z, room.points) &&
+        [-halfW, halfW].every(dx => [-halfD, halfD].every(dz =>
+          isPointInPolygon(labelPt.x + dx, z + dz, room.points))) &&
+        !hitFurniture(map.furniture, labelPt.x, z, halfW, halfD));
     const sp = worldToScreen(vp, cssW, cssH, labelPt.x, clearZ ?? labelPt.z);
-    const areaText = formatArea(polygonArea(room.points), state.unit);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = isSelected ? "#17513d" : "#2f3a34";
     ctx.fillText(room.name, sp.sx, sp.sy - 7);
 
-    ctx.font = "500 11px system-ui, -apple-system, sans-serif";
+    ctx.font = areaFont;
     ctx.fillStyle = "#5c6960";
     ctx.fillText(areaText, sp.sx, sp.sy + 9);
   }

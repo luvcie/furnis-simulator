@@ -10,15 +10,25 @@ export function createFurniture(kind: string, x: number, z: number): MapFurnitur
   return item;
 }
 
-export function hitFurniture(items: MapFurnitureItem[], x: number, z: number) {
+/** Hit-test a point or an axis-aligned label against each rotated furniture surface. */
+export function hitFurniture(items: MapFurnitureItem[], x: number, z: number, halfW = 0, halfD = 0) {
   let rug: MapFurnitureItem | undefined;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     const { width, depth, offsetZ, round } = furnitureSurface(item);
     const cos = Math.cos(item.angle), sin = Math.sin(item.angle);
-    const dx = (x - item.x) * cos - (z - item.z) * sin;
-    const dz = (x - item.x) * sin + (z - item.z) * cos - offsetZ;
-    if (round ? Math.hypot(dx, dz) > width / 2 : Math.abs(dx) > width / 2 || Math.abs(dz) > depth / 2) continue;
+    const dx = x - item.x - offsetZ * sin, dz = z - item.z - offsetZ * cos;
+    if (round) {
+      const gapX = Math.max(0, Math.abs(dx) - halfW), gapZ = Math.max(0, Math.abs(dz) - halfD);
+      if (Math.hypot(gapX, gapZ) > width / 2) continue;
+    } else {
+      // Separating axes of the label and the furniture, respectively.
+      const c = Math.abs(cos), s = Math.abs(sin);
+      if (Math.abs(dx) > halfW + (width * c + depth * s) / 2 ||
+          Math.abs(dz) > halfD + (width * s + depth * c) / 2 ||
+          Math.abs(dx * cos - dz * sin) > width / 2 + halfW * c + halfD * s ||
+          Math.abs(dx * sin + dz * cos) > depth / 2 + halfW * s + halfD * c) continue;
+    }
     if (furnitureCatalog[item.kind]?.flat) rug ??= item;
     else return item;
   }
