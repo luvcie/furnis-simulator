@@ -15,13 +15,18 @@ test("stdio tools expose only linked photos and create separate, validated revie
   const file = join(folder, "desk snapshot.json");
   const photoId = "ab".repeat(16);
   const unlinked = "cd".repeat(16);
+  const oversized = "ef".repeat(16);
+  const large = Buffer.from(jpeg, "base64");
+  const frame = large.indexOf(Buffer.from([0xff, 0xc0]));
+  large.writeUInt16BE(8000, frame + 5);
+  large.writeUInt16BE(8000, frame + 7);
   const snapshot = JSON.stringify({
     id: "my-apartment", walls: [],
     furniture: [{
-      id: "desk", kind: "desk", width: 1.65, x: 0, z: 0,
+      id: "desk", kind: "desk", width: 1.65, x: 0, z: 0, photoIds: [oversized],
       belongings: [{ id: "mug", label: "My mug", kind: "mug", photoIds: [photoId] }],
     }],
-    embeddedPhotos: { [photoId]: jpegPrefix + jpeg, [unlinked]: jpegPrefix + jpeg },
+    embeddedPhotos: { [photoId]: jpegPrefix + jpeg, [unlinked]: jpegPrefix + jpeg, [oversized]: jpegPrefix + large.toString("base64") },
   });
   await writeFile(file, snapshot);
   const child = spawn(process.execPath, [join(import.meta.dir, "mcp.ts"), file]);
@@ -50,6 +55,10 @@ test("stdio tools expose only linked photos and create separate, validated revie
     expect(list.content[0].text).not.toContain(jpeg);
     expect((await call("read_photo", { photoId })).content[0]).toEqual({ type: "image", data: jpeg, mimeType: "image/jpeg" });
     expect((await call("read_photo", { photoId: unlinked })).isError).toBeTrue();
+
+    const rejected = await call("read_photo", { photoId: oversized });
+    expect(rejected.isError).toBeTrue();
+    expect(rejected.content[0].text).toContain("megapixel");
 
     const items: Suggestion[] = [{ label: "Diary", kind: "book", confidence: "high", depth: 0.21 }];
     expect((await call("propose_items", { furnitureId: "unknown", items })).isError).toBeTrue();

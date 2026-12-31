@@ -7,6 +7,7 @@ import { z } from "zod";
 import { parseSuggestions } from "../src/inventory/suggestions.ts";
 import { furnitureLabel, furnitureSurface, photoReferences } from "../src/maps/belongings.ts";
 import { belongingKinds, normalizeApartmentMap } from "../src/maps/schema.ts";
+import { checkPhotoSize } from "../src/photos/dimensions.ts";
 import { backupLimits, jpegPrefix } from "../src/photos/backup.ts";
 
 const dimension = z.number().min(0.001).max(10).optional();
@@ -69,12 +70,13 @@ async function start(path: string) {
       description: "View one furniture or belonging reference photo from list_furniture.",
       inputSchema: z.strictObject({ photoId: z.string().regex(/^[a-f0-9]{32}$/) }),
       annotations: readOnly,
-    }, ({ photoId }) => {
+    }, async ({ photoId }) => {
       const data = photos.get(photoId);
       if (!data || !data.startsWith("/9j/") || data.length > 16 * 1024 * 1024 ||
           data.length % 4 !== 0 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data)) {
         throw new Error("No valid JPEG linked to that photo ID.");
       }
+      await checkPhotoSize(new Blob([Buffer.from(data, "base64")], { type: "image/jpeg" }));
       return { content: [{ type: "image", data, mimeType: "image/jpeg" }] };
     });
 
