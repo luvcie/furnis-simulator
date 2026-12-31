@@ -34,7 +34,7 @@ import {
   type ApartmentMap,
   type MapFurnitureItem,
 } from "../maps/schema.ts";
-import { MapConflictError, saveCustomMap } from "../maps/storage.ts";
+import { MapConflictError, MapWriter } from "../maps/storage.ts";
 import { formatArea, formatLength, parseLength, readUnitSystem } from "../maps/units.ts";
 import {
   readGraphicsPreset,
@@ -74,8 +74,8 @@ export function mountCustomApartmentViewer(
   container: HTMLElement,
   initialMap: ApartmentMap,
   callbacks: CustomViewerCallbacks,
-): () => void {
-  let map = cloneMap(initialMap);
+) {
+  const map = cloneMap(initialMap);
   const closeAttachments = openAttachmentSession(map.id);
   const unit = readUnitSystem();
   let preset: GraphicsPreset = readGraphicsPreset(
@@ -218,7 +218,7 @@ export function mountCustomApartmentViewer(
     item.angle += (degrees * Math.PI) / 180;
     builtFurniture.get(item.id)!.group.rotation.y = item.angle;
     if (selectionOutline) selectionOutline.rotation.y = item.angle;
-    if (!persistMap()) return;
+    void writer.save(map);
     markSceneChanged();
   }
 
@@ -227,7 +227,7 @@ export function mountCustomApartmentViewer(
         !confirm("Remove this furniture, its belongings and all attached photos and models?")) return;
     map.furniture = map.furniture.filter(f => f.id !== item.id);
     selectedItemId = null;
-    if (!persistMap()) return;
+    void writer.save(map);
     removeMesh(item.id);
     const keep = attachmentIds(map);
     const unused = [item, ...(item.belongings ?? [])].flatMap(entry =>
@@ -265,16 +265,23 @@ export function mountCustomApartmentViewer(
     scene.add(selectionOutline);
   }
 
-  function persistMap() {
-    try {
-      map = saveCustomMap(map, undefined, map.updatedAt);
-      return true;
-    } catch (error) {
-      if (!(error instanceof MapConflictError)) throw error;
+  const writer = new MapWriter(map.updatedAt, error => {
+    if (disposed) return;
+    if (error instanceof MapConflictError) {
       alert(`${error.message} Your last edit was not saved. Reopen the apartment to continue.`);
       callbacks.onBack();
-      return false;
+    } else {
+      alert("Could not save your edit. Check your browser storage and try again.");
     }
+  });
+
+  async function flush() {
+    if (!await writer.flush() && !disposed) await writer.save(map);
+    return await writer.flush() && !disposed;
+  }
+
+  async function leaveViewer(navigate: () => void) {
+    if (await flush()) navigate();
   }
 
   // Populate room jump dropdown
@@ -423,7 +430,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        if (!persistMap()) return;
+        void writer.save(map);
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -457,7 +464,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        if (!persistMap()) return;
+        void writer.save(map);
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -470,7 +477,7 @@ export function mountCustomApartmentViewer(
         const pal =
           (finishPalettes as Record<string, { wall: string }>)[map.palette] ?? finishPalettes.pearl;
         shell.wallMaterial.color.set(pal.wall);
-        if (!persistMap()) return;
+        void writer.save(map);
         rebuildFurniture();
       };
     }
@@ -480,7 +487,7 @@ export function mountCustomApartmentViewer(
       panel.querySelector<HTMLButtonElement>("#cv-rot-r")!.onclick = () => rotateFurniture(selected, 15);
       panel.querySelector<HTMLButtonElement>("#cv-rot-90")!.onclick = () => rotateFurniture(selected, 90);
       panel.querySelector<HTMLButtonElement>("#cv-belongings")!.onclick = () => {
-        callbacks.onEditMap(map, selected.id);
+        void leaveViewer(() => callbacks.onEditMap(map, selected.id));
       };
       panel.querySelector<HTMLButtonElement>("#cv-sel-delete")!.onclick = () => deleteFurniture(selected);
 
@@ -497,14 +504,14 @@ export function mountCustomApartmentViewer(
             return;
           }
           selected.scale = s;
-          if (!persistMap()) return;
+          void writer.save(map);
           rebuildFurniture(selected);
         }
       };
       const colorEl = panel.querySelector<HTMLInputElement>("#cv-sel-color")!;
       colorEl.onchange = () => {
         selected.color = colorEl.value;
-        if (!persistMap()) return;
+        void writer.save(map);
         rebuildFurniture(selected);
       };
     }
@@ -685,7 +692,7 @@ export function mountCustomApartmentViewer(
 
   function onPointerUp(e: PointerEvent) {
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    if (activeDrag?.kind === "item") persistMap();
+    if (activeDrag?.kind === "item") void writer.save(map);
     activeDrag = null;
   }
 
@@ -762,10 +769,10 @@ export function mountCustomApartmentViewer(
 
   // Wire topbar buttons
   container.querySelector<HTMLButtonElement>("#cv-back")!.onclick = () => {
-    callbacks.onBack();
+    void leaveViewer(callbacks.onBack);
   };
   container.querySelector<HTMLButtonElement>("#cv-edit-plan")!.onclick = () => {
-    callbacks.onEditMap(map);
+    void leaveViewer(() => callbacks.onEditMap(map));
   };
   container.querySelector<HTMLButtonElement>("#cv-furnish")!.onclick = () => {
     panelOpen = !panelOpen;
@@ -826,7 +833,7 @@ export function mountCustomApartmentViewer(
   syncModeUi();
   updateRendererSize();
 
-  return () => {
+  function dispose() {
     disposed = true;
     if (rafId !== null) cancelAnimationFrame(rafId);
     ro.disconnect();
@@ -842,10 +849,12 @@ export function mountCustomApartmentViewer(
     shell.dispose();
     for (const built of builtFurniture.values()) built.dispose();
     models.dispose();
-    closeAttachments();
+    void writer.flush().then(closeAttachments);
     sunLight.shadow.dispose();
     renderer.dispose();
-  };
+  }
+
+  return { url: location.href, flush, dispose };
 }
 
 function escapeHtml(value: string): string {

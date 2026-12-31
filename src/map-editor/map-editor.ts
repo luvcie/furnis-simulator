@@ -35,7 +35,7 @@ import {
   createStarterOneBedroom,
   getCustomMap,
   MapConflictError,
-  saveCustomMap,
+  MapWriter,
 } from "../maps/storage.ts";
 import {
   formatArea,
@@ -71,7 +71,8 @@ export function mountMapEditor(
   initialMapId: string | null,
   callbacks: MapEditorCallbacks,
   initialPieceId?: string,
-): () => void {
+) {
+  let url = location.href;
   const existing = initialMapId ? getCustomMap(initialMapId) : null;
   let map: ApartmentMap = existing ? cloneMap(existing) : createBlankMap("My apartment");
   const closeAttachments = openAttachmentSession(map.id);
@@ -233,24 +234,21 @@ export function mountMapEditor(
     }, 2400);
   }
 
-  // Undo and imports replace the draft, but they do not change its saved revision.
-  let savedAt = existing?.updatedAt;
-  let saveFailed = false;
-  function persist() {
+  const writer = new MapWriter(existing?.updatedAt, error => {
+    if (canvas.isConnected) showToast(error instanceof MapConflictError
+      ? `${error.message} Export your draft before reloading.`
+      : "Could not save. Export a backup before leaving.");
+  });
+  let started = !!existing;
+  async function persist() {
     importRevision++;
-    if (savedAt === undefined && !map.walls.length && !map.furniture.length) return true;
-    try {
-      map = saveCustomMap(map, undefined, savedAt);
-      if (savedAt === undefined) history.replaceState(null, "", `?editor=${encodeURIComponent(map.id)}`);
-      savedAt = map.updatedAt;
-      saveFailed = false;
-      return true;
-    } catch (error) {
-      saveFailed = true;
-      showToast(error instanceof MapConflictError
-        ? `${error.message} Export your draft before reloading.`
-        : "Could not save. Export a backup before leaving.");
-      return false;
+    if (!started && !map.walls.length && !map.furniture.length) return;
+    started = true;
+    const firstSave = writer.savedAt === undefined;
+    if (await writer.save(map) && firstSave && canvas.isConnected) {
+      const next = new URL(`?editor=${encodeURIComponent(map.id)}`, url).href;
+      if (location.href === url) history.replaceState(null, "", next);
+      url = next;
     }
   }
 
@@ -1524,9 +1522,14 @@ export function mountMapEditor(
     renderCanvas();
   }
 
+  async function flush() {
+    if (!await writer.flush() && canvas.isConnected) await persist();
+    return await writer.flush() && canvas.isConnected;
+  }
+
   // Wire toolbar buttons
-  container.querySelector<HTMLButtonElement>("#me-back")!.onclick = () => {
-    if (!saveFailed || persist()) callbacks.onBack();
+  container.querySelector<HTMLButtonElement>("#me-back")!.onclick = async () => {
+    if (await flush()) callbacks.onBack();
   };
 
   nameInput.onchange = () => {
@@ -1615,20 +1618,23 @@ export function mountMapEditor(
     }
   };
 
-  container.querySelector<HTMLButtonElement>("#me-open-3d")!.onclick = () => {
+  container.querySelector<HTMLButtonElement>("#me-open-3d")!.onclick = async () => {
+    const saved = await writer.flush();
+    if (!canvas.isConnected) return;
     const stored = getCustomMap(map.id);
-    if (savedAt !== undefined && !stored) {
+    if (writer.savedAt !== undefined && !stored) {
       showToast("Apartment no longer available. Export your draft before reloading.");
       return;
     }
-    const useStored = !saveFailed && stored && stored.updatedAt !== savedAt;
+    const useStored = saved && stored && stored.updatedAt !== writer.savedAt;
     if ((useStored ? stored : map).walls.length < 3) {
       showToast("Draw at least 3 walls before walking in 3D");
       return;
     }
     if (!useStored) {
       refreshRoomsAuto();
-      if (!persist()) return;
+      await persist();
+      if (!await writer.flush() || !canvas.isConnected) return;
     }
     callbacks.onOpen3D(map.id);
   };
@@ -1672,10 +1678,10 @@ export function mountMapEditor(
   const initialPiece = map.furniture.find(piece => piece.id === initialPieceId);
   if (initialPiece) manageBelongings(initialPiece);
 
-  return () => {
+  function dispose() {
     cancelAnimationFrame(frame);
     closeInventory?.();
-    closeAttachments();
+    void writer.flush().then(closeAttachments);
     container.removeEventListener("input", invalidateImport);
     resizeObserver.disconnect();
     canvas.removeEventListener("pointerdown", onPointerDown);
@@ -1687,7 +1693,9 @@ export function mountMapEditor(
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     if (toastTimer) clearTimeout(toastTimer);
-  };
+  }
+
+  return { get url() { return url; }, flush, dispose };
 }
 
 function round3(n: number): number {

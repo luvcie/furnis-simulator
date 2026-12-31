@@ -9,6 +9,7 @@ import {
 } from "./geometry.ts";
 import { renderMapPreviewSvg } from "./preview.ts";
 import {
+  CUSTOM_MAPS_STORAGE_KEY,
   createStarterAngledLoft,
   createStarterOneBedroom,
   deleteCustomMap,
@@ -97,25 +98,56 @@ describe("geometry", () => {
 });
 
 describe("storage & preview", () => {
-  test("a failed save can retry only while its last saved revision still exists", () => {
+  test("save and delete wait for the same lock before reading the apartment list", async () => {
     const store = memoryStorage();
-    const saved = saveCustomMap(createStarterOneBedroom(), store);
+    const saved = await saveCustomMap(createStarterOneBedroom(), store);
+    const original = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const names: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const locks = {
+      request(name: string, write: () => void) {
+        names.push(name);
+        return held.then(write);
+      },
+    };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    try {
+      const queued = saveCustomMap({ ...saved, name: "Late edit" }, store, saved.updatedAt);
+      const other = createStarterAngledLoft();
+      const deletion = deleteCustomMap(other.id, store);
+      expect(names).toEqual([CUSTOM_MAPS_STORAGE_KEY, CUSTOM_MAPS_STORAGE_KEY]);
+      const newer = { ...saved, name: "Other tab", updatedAt: saved.updatedAt + 1 };
+      store.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify([newer, other]));
+      release();
+      await expect(queued).rejects.toThrow("another tab");
+      await deletion;
+      expect(listCustomMaps(store).map(map => map.name)).toEqual(["Other tab"]);
+    } finally {
+      if (original) Object.defineProperty(navigator, "locks", original);
+      else Reflect.deleteProperty(navigator, "locks");
+    }
+  });
+
+  test("a failed save can retry only while its last saved revision still exists", async () => {
+    const store = memoryStorage();
+    const saved = await saveCustomMap(createStarterOneBedroom(), store);
     const draft = { ...saved, name: "Local draft" };
     const full = { ...store, setItem() { throw new Error("Storage full"); } };
-    expect(() => saveCustomMap(draft, full, saved.updatedAt)).toThrow("Storage full");
-    const newer = saveCustomMap({ ...saved, name: "Other tab" }, store, saved.updatedAt);
+    await expect(saveCustomMap(draft, full, saved.updatedAt)).rejects.toThrow("Storage full");
+    const newer = await saveCustomMap({ ...saved, name: "Other tab" }, store, saved.updatedAt);
     expect(newer.updatedAt).toBeGreaterThan(saved.updatedAt);
-    expect(() => saveCustomMap(draft, store, saved.updatedAt)).toThrow("another tab");
+    await expect(saveCustomMap(draft, store, saved.updatedAt)).rejects.toThrow("another tab");
     expect(listCustomMaps(store)[0].name).toBe("Other tab");
-    deleteCustomMap(saved.id, store);
-    expect(() => saveCustomMap(newer, store, newer.updatedAt)).toThrow("another tab");
+    await deleteCustomMap(saved.id, store);
+    await expect(saveCustomMap(newer, store, newer.updatedAt)).rejects.toThrow("another tab");
     expect(listCustomMaps(store)).toEqual([]);
   });
 
   test("saves, lists, exports, imports, and deletes custom maps", async () => {
     const store = memoryStorage();
     const map = createStarterOneBedroom("Paris Studio");
-    saveCustomMap(map, store);
+    await saveCustomMap(map, store);
     expect(listCustomMaps(store).length).toBe(1);
     expect(listCustomMaps(store)[0].name).toBe("Paris Studio");
 
@@ -129,7 +161,7 @@ describe("storage & preview", () => {
     expect(svg).toContain("<svg");
     expect(svg).toContain("<polygon");
 
-    deleteCustomMap(map.id, store);
+    await deleteCustomMap(map.id, store);
     expect(listCustomMaps(store).length).toBe(0);
   });
 });

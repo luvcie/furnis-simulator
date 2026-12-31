@@ -1,5 +1,5 @@
 import { detectClosedRooms } from "./geometry.ts";
-import { createId, normalizeApartmentMap, type ApartmentMap } from "./schema.ts";
+import { cloneMap, createId, normalizeApartmentMap, type ApartmentMap } from "./schema.ts";
 
 export const CUSTOM_MAPS_STORAGE_KEY = "furnis.custom-maps.v1";
 
@@ -25,29 +25,71 @@ export function getCustomMap(id: string, storage?: Pick<Storage, "getItem">): Ap
 
 export class MapConflictError extends Error {}
 
+// Every apartment shares one localStorage entry. Lock the whole read/modify/write,
+// including imports and deletes that change a different apartment.
+async function withMapLock<T>(write: () => T): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(CUSTOM_MAPS_STORAGE_KEY, write) : write();
+}
+
 export function saveCustomMap(
   map: ApartmentMap,
   storage?: Pick<Storage, "getItem" | "setItem">,
   expectedUpdatedAt?: number,
-): ApartmentMap {
-  const store = storage ?? globalThis.localStorage;
-  const maps = listCustomMaps(store);
-  const previous = maps.find(entry => entry.id === map.id);
-  if (expectedUpdatedAt !== undefined && previous?.updatedAt !== expectedUpdatedAt) {
-    throw new MapConflictError("This apartment changed or was deleted in another tab.");
-  }
-  // Two consecutive edits can land in the same millisecond.
-  const updated = { ...map, updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1) };
-  const all = maps.filter(entry => entry.id !== map.id);
-  all.unshift(updated);
-  store?.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(all));
-  return updated;
+): Promise<ApartmentMap> {
+  return withMapLock(() => {
+    const store = storage ?? globalThis.localStorage;
+    const maps = listCustomMaps(store);
+    const previous = maps.find(entry => entry.id === map.id);
+    if (expectedUpdatedAt !== undefined && previous?.updatedAt !== expectedUpdatedAt) {
+      throw new MapConflictError("This apartment changed or was deleted in another tab.");
+    }
+    // Two consecutive edits can land in the same millisecond.
+    const updated = { ...map, updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1) };
+    const all = maps.filter(entry => entry.id !== map.id);
+    all.unshift(updated);
+    store.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(all));
+    return updated;
+  });
 }
 
-export function deleteCustomMap(id: string, storage?: Pick<Storage, "getItem" | "setItem">): void {
-  const store = storage ?? globalThis.localStorage;
-  const remaining = listCustomMaps(store).filter((entry) => entry.id !== id);
-  store?.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(remaining));
+export function deleteCustomMap(id: string, storage?: Pick<Storage, "getItem" | "setItem">): Promise<void> {
+  return withMapLock(() => {
+    const store = storage ?? globalThis.localStorage;
+    const remaining = listCustomMaps(store).filter(entry => entry.id !== id);
+    store.setItem(CUSTOM_MAPS_STORAGE_KEY, JSON.stringify(remaining));
+  });
+}
+
+/** Queue this view's snapshots against the revision its preceding write actually saved. */
+export class MapWriter {
+  private pending = Promise.resolve(true);
+
+  constructor(public savedAt: number | undefined, private onError: (error: unknown) => void) {}
+
+  save(map: ApartmentMap) {
+    const snapshot = cloneMap(map);
+    this.pending = this.pending.then(async () => {
+      try {
+        const saved = await saveCustomMap(snapshot, undefined, this.savedAt);
+        this.savedAt = map.updatedAt = saved.updatedAt;
+        return true;
+      } catch (error) {
+        this.onError(error);
+        return false;
+      }
+    });
+    return this.pending;
+  }
+
+  async flush() {
+    // More edits can arrive while a different tab holds the lock.
+    while (true) {
+      const current = this.pending;
+      const saved = await current;
+      if (current === this.pending) return saved;
+    }
+  }
 }
 
 /** A clean French-style 1-bedroom (T2, ~48 m²) starter template. */

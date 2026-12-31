@@ -82,7 +82,7 @@ export function renderPicker(
         const { importApartmentFile } = await import("./photos/backup.ts");
         const imported = await importApartmentFile(file);
         try {
-          saveCustomMap(imported);
+          await saveCustomMap(imported);
         } catch {
           try {
             await removeAttachments(imported.id);
@@ -158,7 +158,7 @@ export function renderPicker(
         const id = btn.dataset.deleteCustom!;
         if (!confirm("Delete this apartment, its inventory and all local photos and models? This cannot be undone.")) return;
         async function remove() {
-          deleteCustomMap(id);
+          await deleteCustomMap(id);
           renderApartmentList();
           await removeAttachments(id)
             .catch(() => alert("The plan was deleted, but the browser could not remove all local attachments."));

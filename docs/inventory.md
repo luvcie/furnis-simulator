@@ -26,6 +26,10 @@ The viewer loads detailed models on demand and skips items stored inside furnitu
 
 The floor plan and inventory live in browser storage. Photos up to 25 MiB, 50 megapixels and 16,384 pixels per side are resized to JPEGs up to 1920 pixels on the longest edge and stored in IndexedDB on the same origin. Keep your original images. Changing browser, port or device will not transfer that data.
 
+Canceling the inventory dialog removes the uploads you added to that draft. Previously saved attachments stay available for undo until the last apartment view closes.
+
+On HTTPS or localhost, browsers with Web Locks coordinate saves across tabs. If another tab saves first, export your draft before reloading. On browsers without Web Locks, edit in one tab at a time. Those browsers keep detached files until you delete the apartment.
+
 Choose **Export** for a portable backup. Detailed 3D models are included by default. Reference photos are optional and start unchecked. Use **Import JSON** on the apartment picker to restore a separate copy. Backups have a limit of 64 MiB and 256 unique photos. Keep photo-inclusive backups private. The app does not upload them.
 
 ## Alternative workflow for a whole apartment

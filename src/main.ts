@@ -5,13 +5,17 @@ import { getCustomMap } from "./maps/storage.ts";
 import { renderPicker } from "./picker.ts";
 import { readGraphicsPreset } from "./viewer/graphics-settings.ts";
 
-let cleanupMountedView: (() => void) | null = null;
+interface MountedView {
+  readonly url: string;
+  flush: () => Promise<boolean>;
+  dispose: () => void;
+}
+
+let activeView: MountedView | null = null;
 
 function unmountActiveView(): void {
-  if (cleanupMountedView) {
-    cleanupMountedView();
-    cleanupMountedView = null;
-  }
+  activeView?.dispose();
+  activeView = null;
   const mount = document.getElementById("app-mount");
   if (mount) {
     mount.innerHTML = "";
@@ -73,7 +77,7 @@ async function openMapEditor(mapId: string | null, pushUrl = true, pieceId?: str
   }
 
   const { mountMapEditor } = await import("./map-editor/map-editor.ts");
-  cleanupMountedView = mountMapEditor(mount, mapId, {
+  activeView = mountMapEditor(mount, mapId, {
     onBack: () => navigateToPicker(),
     onOpen3D: (id) => void openCustomViewer(id, true),
   }, pieceId);
@@ -101,7 +105,7 @@ async function openCustomViewer(mapId: string, pushUrl = true): Promise<void> {
   }
 
   const { mountCustomApartmentViewer } = await import("./custom-viewer/custom-viewer.ts");
-  cleanupMountedView = mountCustomApartmentViewer(mount, map, {
+  activeView = mountCustomApartmentViewer(mount, map, {
     onBack: () => navigateToPicker(),
     onEditMap: (updatedMap, pieceId) => void openMapEditor(updatedMap.id, true, pieceId),
   });
@@ -144,5 +148,17 @@ function routeFromLocation(): void {
   navigateToPicker(false);
 }
 
-window.addEventListener("popstate", routeFromLocation);
+window.addEventListener("popstate", async () => {
+  // History changes the URL before we can finish saving the outgoing view.
+  const view = activeView;
+  if (view) {
+    const saved = await view.flush();
+    if (view !== activeView) return;
+    if (!saved) {
+      history.pushState(null, "", view.url);
+      return;
+    }
+  }
+  routeFromLocation();
+});
 routeFromLocation();
