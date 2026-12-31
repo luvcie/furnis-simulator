@@ -42,7 +42,8 @@ export function modelReferences(map: ApartmentMap) {
   return inventoryEntries(map).filter(entry => entry.modelId);
 }
 
-export function attachmentIds(map: ApartmentMap, ids = { photos: new Set<string>(), models: new Set<string>() }) {
+export function attachmentIds(map: ApartmentMap) {
+  const ids = { photos: new Set<string>(), models: new Set<string>() };
   for (const entry of inventoryEntries(map)) {
     entry.photoIds?.forEach(id => ids.photos.add(id));
     if (entry.modelId) ids.models.add(entry.modelId);

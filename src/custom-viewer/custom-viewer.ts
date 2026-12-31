@@ -1,3 +1,4 @@
+import { openAttachmentSession } from "../maps/attachment-session.ts";
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -19,7 +20,7 @@ import {
   BufferGeometry,
 } from "three";
 import { furnitureCatalog } from "../design/catalog.ts";
-import { fitsSurface, furnitureLabel, furnitureSurface, modelReferences, photoReferences } from "../maps/belongings.ts";
+import { attachmentIds, fitsSurface, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { finishPalettes } from "../design/finishes.ts";
 import {
   buildWallCollisionBoxes,
@@ -75,6 +76,7 @@ export function mountCustomApartmentViewer(
   callbacks: CustomViewerCallbacks,
 ): () => void {
   let map = cloneMap(initialMap);
+  const closeAttachments = openAttachmentSession(map.id);
   const unit = readUnitSystem();
   let preset: GraphicsPreset = readGraphicsPreset(
     undefined,
@@ -226,23 +228,11 @@ export function mountCustomApartmentViewer(
     map.furniture = map.furniture.filter(f => f.id !== item.id);
     selectedItemId = null;
     persistMap();
-    const removed = [item, ...(item.belongings ?? [])].flatMap(entry => entry.photoIds ?? []);
-    if (removed.length) {
-      const keep = new Set(photoReferences(map).flatMap(entry => entry.photoIds ?? []));
-      void import("../photos/storage.ts")
-        .then(({ deletePhotos }) => deletePhotos(map.id, removed.filter(id => !keep.has(id))))
-        .catch(error => console.warn("Photo cleanup failed", error));
-    }
     removeMesh(item.id);
-    const keepModels = new Set(modelReferences(map).map(entry => entry.modelId));
+    const keep = attachmentIds(map);
     const unused = [item, ...(item.belongings ?? [])].flatMap(entry =>
-      entry.modelId && !keepModels.has(entry.modelId) ? [entry.modelId] : []);
+      entry.modelId && !keep.models.has(entry.modelId) ? [entry.modelId] : []);
     models.remove(item, unused);
-    if (unused.length) {
-      void import("../models/storage.ts")
-        .then(({ deleteModels }) => deleteModels(map.id, unused))
-        .catch(error => console.warn("Model cleanup failed", error));
-    }
     updateSelectionOutline();
     if (panelOpen) renderFurnishPanel();
     markSceneChanged();
@@ -482,7 +472,6 @@ export function mountCustomApartmentViewer(
       panel.querySelector<HTMLButtonElement>("#cv-rot-r")!.onclick = () => rotateFurniture(selected, 15);
       panel.querySelector<HTMLButtonElement>("#cv-rot-90")!.onclick = () => rotateFurniture(selected, 90);
       panel.querySelector<HTMLButtonElement>("#cv-belongings")!.onclick = () => {
-        persistMap();
         callbacks.onEditMap(map, selected.id);
       };
       panel.querySelector<HTMLButtonElement>("#cv-sel-delete")!.onclick = () => deleteFurniture(selected);
@@ -765,11 +754,9 @@ export function mountCustomApartmentViewer(
 
   // Wire topbar buttons
   container.querySelector<HTMLButtonElement>("#cv-back")!.onclick = () => {
-    persistMap();
     callbacks.onBack();
   };
   container.querySelector<HTMLButtonElement>("#cv-edit-plan")!.onclick = () => {
-    persistMap();
     callbacks.onEditMap(map);
   };
   container.querySelector<HTMLButtonElement>("#cv-furnish")!.onclick = () => {
@@ -819,7 +806,7 @@ export function mountCustomApartmentViewer(
 
   populateRooms();
   rebuildFurniture();
-  if (modelReferences(map).length) {
+  if (attachmentIds(map).models.size) {
     const status = container.querySelector<HTMLElement>("#cv-model-status")!;
     void models.load(map.id, map.furniture, rebuildFurniture, reason => {
       status.textContent = "Some models are shown as simple shapes.";
@@ -847,6 +834,7 @@ export function mountCustomApartmentViewer(
     shell.dispose();
     for (const built of builtFurniture.values()) built.dispose();
     models.dispose();
+    closeAttachments();
     sunLight.shadow.dispose();
     renderer.dispose();
   };

@@ -119,22 +119,26 @@ export function openPhotoAssistant(
   }
 
   find("#assistant-import").onclick = () => input.click();
+  let importRevision = 0;
   input.onchange = async () => {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    const revision = ++importRevision;
     list.replaceChildren();
+    status.textContent = "Reading suggestions…";
     choices = [];
     apply.disabled = true;
     apply.textContent = "Add selected";
     try {
       if (file.size > 512 * 1024) throw new Error("Choose a suggestions file smaller than 512 KB.");
       const suggestions = parseSuggestions(JSON.parse(await file.text()));
-      if (!dialog.open) return;
+      if (!dialog.open || revision !== importRevision) return;
       if (suggestions.apartmentId !== mapId) throw new Error("These suggestions are for a different apartment.");
       if (suggestions.furnitureId !== draft.id) throw new Error("These suggestions are for a different piece of furniture.");
       show(suggestions.items);
     } catch (error) {
+      if (!dialog.open || revision !== importRevision) return;
       status.textContent = error instanceof SyntaxError ? "Invalid JSON. Choose the agent’s suggestions file." :
         error instanceof Error ? error.message : "Could not read the file.";
     }

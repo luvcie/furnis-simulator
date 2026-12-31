@@ -9,7 +9,6 @@ export function mountModel(
   target: MapFurnitureItem | Belonging,
   label: string,
   busy: (loading: boolean) => void,
-  uploaded: Set<string>,
 ) {
   const controller = new AbortController();
   root.innerHTML = `
@@ -48,7 +47,6 @@ export function mountModel(
     try {
       const id = await saveModel(mapId, file, controller.signal);
       if (controller.signal.aborted) return;
-      uploaded.add(id);
       target.modelId = id;
       update();
     } catch (error) {

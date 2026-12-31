@@ -4,7 +4,6 @@ import "./gallery.css";
 interface GalleryOptions {
   mapId: string;
   photoIds: string[];
-  uploaded: Set<string>;
   onChange: (ids: string[]) => void;
   onBusyChange?: (busy: boolean) => void;
 }
@@ -113,9 +112,7 @@ export function mountPhotos(root: HTMLElement, options: GalleryOptions): () => v
     for (const file of files) {
       status.textContent = `Preparing photo ${added.length + 1} of ${files.length}…`;
       try {
-        const id = await savePhoto(mapId, file, signal);
-        options.uploaded.add(id);
-        added.push(id);
+        added.push(await savePhoto(mapId, file, signal));
       } catch (reason) {
         error = reason instanceof DOMException
           ? "Cannot save photos. Check browser storage and permissions."

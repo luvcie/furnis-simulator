@@ -84,7 +84,11 @@ export function renderPicker(
         try {
           saveCustomMap(imported);
         } catch {
-          await removeAttachments(imported.id);
+          try {
+            await removeAttachments(imported.id);
+          } catch {
+            throw new Error("Could not save this apartment or remove all imported attachments. Check your browser storage.");
+          }
           throw new Error("Could not save this apartment. Check your browser storage.");
         }
         callbacks.onEditMap(imported.id);
@@ -150,13 +154,25 @@ export function renderPicker(
       btn.onclick = () => callbacks.onEditMap(btn.dataset.editCustom!);
     });
     options!.querySelectorAll<HTMLButtonElement>("[data-delete-custom]").forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         const id = btn.dataset.deleteCustom!;
         if (!confirm("Delete this apartment, its inventory and all local photos and models? This cannot be undone.")) return;
-        deleteCustomMap(id);
-        renderApartmentList();
-        void removeAttachments(id)
-          .catch(() => alert("The plan was deleted, but the browser could not remove all local attachments."));
+        async function remove() {
+          deleteCustomMap(id);
+          renderApartmentList();
+          await removeAttachments(id)
+            .catch(() => alert("The plan was deleted, but the browser could not remove all local attachments."));
+        }
+        try {
+          if (!navigator.locks) return await remove();
+          const { attachmentLockName } = await import("./maps/attachment-session.ts");
+          await navigator.locks.request(attachmentLockName(id), { ifAvailable: true }, lock => {
+            if (lock) return remove();
+            alert("Close the apartment in other tabs before deleting it.");
+          });
+        } catch {
+          alert("Could not delete the apartment. Check your browser storage.");
+        }
       };
     });
   }

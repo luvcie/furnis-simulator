@@ -56,21 +56,16 @@ test("legacy plans, undo snapshots and imports keep inventory attached to the co
   expect(right.location).toBe("inside");
 });
 
-test("an editor tracks only attachments it opened, imported or uploaded", () => {
+test("attachment cleanup retains references from both furniture and its contents", () => {
   const map = createBlankMap();
   const desk = createFurniture("desk", 1, 1);
   desk.photoIds = ["original"];
+  desk.modelId = "shared";
+  desk.belongings = [{ ...item, photoIds: ["imported"], modelId: "shared" }];
   map.furniture.push(desk);
-  const first = attachmentIds(map);
-  const other = attachmentIds(map);
-  first.photos.add("draft");
-  first.models.add("draft model");
-  desk.belongings = [{ ...item, photoIds: ["imported"], modelId: "imported model" }];
-  attachmentIds(map, first);
-  expect([...first.photos]).toEqual(["original", "draft", "imported"]);
-  expect([...first.models]).toEqual(["draft model", "imported model"]);
-  expect([...other.photos]).toEqual(["original"]);
-  expect(other.models.size).toBe(0);
+  const keep = attachmentIds(map);
+  expect([...keep.photos]).toEqual(["original", "imported"]);
+  expect([...keep.models]).toEqual(["shared"]);
 });
 
 test("lamps and plants keep imported belongings off unsupported surfaces", () => {
@@ -81,4 +76,14 @@ test("lamps and plants keep imported belongings off unsupported surfaces", () =>
   const pieces = normalizeApartmentMap(map)!.furniture;
   expect(pieces.map(piece => furnitureSurface(piece).supportsTop)).toEqual([false, false, true]);
   expect(pieces.map(piece => piece.belongings![0].location)).toEqual(["inside", "inside", "top"]);
+});
+
+test("the full room label avoids narrow pieces above its center and rotated and round edges", () => {
+  const edge = { ...createFurniture("custom", 0.24, -0.13), width: 0.05, depth: 0.05 };
+  expect(hitFurniture([edge], 0, 0, 0.5, 0.16)).toBe(edge);
+  const turned = { ...edge, x: 0.6, z: 0, depth: 0.3, angle: Math.PI / 2 };
+  expect(hitFurniture([turned], 0, 0, 0.5, 0.16)).toBe(turned);
+  const table = createFurniture("drum", 0.9, 0.2);
+  expect(hitFurniture([table], 0, 0, 0.5, 0.16)).toBe(table);
+  expect(hitFurniture([table], 0, 0, 0.3, 0.16)).toBeUndefined();
 });

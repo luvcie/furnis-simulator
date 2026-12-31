@@ -1,3 +1,4 @@
+import { openAttachmentSession } from "../maps/attachment-session.ts";
 import { openInventory } from "../inventory/editor.ts";
 import { attachmentIds, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { deleteModels } from "../models/storage.ts";
@@ -72,8 +73,11 @@ export function mountMapEditor(
 ): () => void {
   const existing = initialMapId ? getCustomMap(initialMapId) : null;
   let map: ApartmentMap = existing ? cloneMap(existing) : createBlankMap("My apartment");
-  // Only release files this editor has seen. Another tab can have an unsaved draft.
-  const attachments = attachmentIds(map);
+  const closeAttachments = openAttachmentSession(map.id);
+  let importRevision = 0;
+  // A field may still have focus when an older file finishes reading.
+  const invalidateImport = () => { importRevision++; };
+  container.addEventListener("input", invalidateImport);
   let unit: UnitSystem = readUnitSystem();
   let tool: ToolMode = map.walls.length === 0 ? "wall" : "select";
   let angleSnap: AngleSnapMode = "ortho";
@@ -229,20 +233,25 @@ export function mountMapEditor(
   }
 
   let saved = !!existing;
+  let saveFailed = false;
   function persist() {
+    importRevision++;
     if (!saved && !map.walls.length && !map.furniture.length) return true;
     try {
       map = saveCustomMap(map);
       if (!saved) history.replaceState(null, "", `?editor=${encodeURIComponent(map.id)}`);
       saved = true;
+      saveFailed = false;
       return true;
     } catch {
+      saveFailed = true;
       showToast("Could not save. Export a backup before leaving.");
       return false;
     }
   }
 
   function pushUndo() {
+    importRevision++;
     undoStack.push(cloneMap(map));
     if (undoStack.length > MAX_HISTORY) undoStack.shift();
     redoStack.length = 0;
@@ -630,8 +639,9 @@ export function mountMapEditor(
   }
 
   function manageBelongings(item: MapFurnitureItem) {
+    importRevision++;
     closeInventory = openInventory({
-      mapId: map.id, item, attachments, ...furnitureSurface(item), units: unit, onSave: updatePiece,
+      mapId: map.id, item, ...furnitureSurface(item), units: unit, onSave: updatePiece,
     });
   }
 
@@ -1512,7 +1522,7 @@ export function mountMapEditor(
 
   // Wire toolbar buttons
   container.querySelector<HTMLButtonElement>("#me-back")!.onclick = () => {
-    if (persist()) callbacks.onBack();
+    if (!saveFailed || persist()) callbacks.onBack();
   };
 
   nameInput.onchange = () => {
@@ -1581,23 +1591,23 @@ export function mountMapEditor(
     if (!file) return;
     if ((map.furniture.length || map.walls.length) &&
         !confirm("Replace this plan and inventory with the imported apartment? You can undo this in the editor.")) return;
+    const revision = ++importRevision;
     try {
       const imported = await importApartmentFile(file, map.id);
-      if (!canvas.isConnected) {
+      if (!canvas.isConnected || revision !== importRevision) {
         const ids = attachmentIds(imported);
         await Promise.all([deletePhotos(imported.id, [...ids.photos]), deleteModels(imported.id, [...ids.models])]);
         return;
       }
       pushUndo();
       map = imported;
-      attachmentIds(imported, attachments);
       selectedFurnitureId = selectedWallId = selectedRoomId = selectedOpeningId = null;
       nameInput.value = map.name;
       setTool("select");
       commitChange(false);
       fitView();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not import apartment");
+      if (revision === importRevision && canvas.isConnected) showToast(error instanceof Error ? error.message : "Could not import apartment");
     }
   };
 
@@ -1606,8 +1616,12 @@ export function mountMapEditor(
       showToast("Draw at least 3 walls before walking in 3D");
       return;
     }
-    refreshRoomsAuto();
-    if (persist()) callbacks.onOpen3D(map);
+    // Navigation must not overwrite edits saved by a different tab.
+    if (saveFailed || getCustomMap(map.id)?.updatedAt === map.updatedAt) {
+      refreshRoomsAuto();
+      if (!persist()) return;
+    }
+    callbacks.onOpen3D(map);
   };
 
   lengthForm.onsubmit = (e) => {
@@ -1652,15 +1666,8 @@ export function mountMapEditor(
   return () => {
     cancelAnimationFrame(frame);
     closeInventory?.();
-    const stored = getCustomMap(map.id);
-    if (stored) {
-      const keep = attachmentIds(stored);
-      void Promise.all([
-        deletePhotos(map.id, [...attachments.photos].filter(id => !keep.photos.has(id))),
-        deleteModels(map.id, [...attachments.models].filter(id => !keep.models.has(id))),
-      ])
-        .catch(error => console.warn("Attachment cleanup failed", error));
-    }
+    closeAttachments();
+    container.removeEventListener("input", invalidateImport);
     resizeObserver.disconnect();
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);

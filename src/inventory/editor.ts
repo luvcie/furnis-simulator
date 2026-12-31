@@ -1,6 +1,6 @@
 import { mountModel } from "../models/attachment.ts";
 import { openPhotoAssistant } from "./photo-assistant.ts";
-import { type attachmentIds, constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
+import { constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
 import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
 import { formatLength, parseLength, type UnitSystem } from "../maps/units.ts";
 import { mountPhotos } from "../photos/gallery.ts";
@@ -11,7 +11,6 @@ interface InventoryOptions {
   mapId: string;
   item: MapFurnitureItem;
   supportsTop: boolean;
-  attachments: ReturnType<typeof attachmentIds>;
   width: number;
   depth: number;
   round?: boolean;
@@ -30,7 +29,7 @@ const icons: Record<Belonging["kind"], string> = {
   box: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5",
 };
 
-export function openInventory({ mapId, item, width, depth, round, supportsTop, attachments, units, onSave }: InventoryOptions) {
+export function openInventory({ mapId, item, width, depth, round, supportsTop, units, onSave }: InventoryOptions) {
   const draft = structuredClone(item);
   const items = (draft.belongings ??= []);
   const title = furnitureLabel(draft);
@@ -126,7 +125,6 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, a
 
   const unmountFurniturePhotos = mountPhotos(find("#inv-furniture-photos"), {
     mapId,
-    uploaded: attachments.photos,
     photoIds: draft.photoIds ?? [],
     onChange: ids => { draft.photoIds = ids; },
     onBusyChange: uploadChanged,
@@ -135,7 +133,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, a
   find("#inv-furniture-photos h3").textContent = "Furniture photos";
 
   const unmountFurnitureModel = draft.kind === "desk" || draft.kind === "custom"
-    ? mountModel(find("#inv-furniture-model"), mapId, draft, "Furniture model", uploadChanged, attachments.models) : undefined;
+    ? mountModel(find("#inv-furniture-model"), mapId, draft, "Furniture model", uploadChanged) : undefined;
 
   assistant.onclick = () => {
     if (uploads || (!form.hidden && !form.reportValidity())) return;
@@ -253,13 +251,12 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, a
     placementHint(item);
     unmountItemPhotos = mountPhotos(itemPhotos, {
       mapId,
-      uploaded: attachments.photos,
       photoIds: item.photoIds ?? [],
       onChange: ids => { item.photoIds = ids; },
       onBusyChange: uploadChanged,
     });
     find("#inv-item-photos h3").textContent = "Item photos";
-    unmountItemModel = mountModel(find("#inv-item-model"), mapId, item, "Item model", uploadChanged, attachments.models);
+    unmountItemModel = mountModel(find("#inv-item-model"), mapId, item, "Item model", uploadChanged);
     return true;
   }
 
