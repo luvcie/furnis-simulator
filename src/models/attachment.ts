@@ -1,5 +1,5 @@
 import type { MapFurnitureItem, Belonging } from "../maps/schema.ts";
-import { saveModel } from "./storage.ts";
+import { deleteModels, saveModel } from "./storage.ts";
 import { MAX_GLB_BYTES } from "./validate.ts";
 
 /** Changes belong to the draft until Save. The editor keeps old files available to undo. */
@@ -9,6 +9,7 @@ export function mountModel(
   target: MapFurnitureItem | Belonging,
   label: string,
   busy: (loading: boolean) => void,
+  onUpload: (id: string) => void,
 ) {
   const controller = new AbortController();
   root.innerHTML = `
@@ -46,7 +47,11 @@ export function mountModel(
     status.textContent = "Checking model…";
     try {
       const id = await saveModel(mapId, file, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        await deleteModels(mapId, [id]);
+        return;
+      }
+      onUpload(id);
       target.modelId = id;
       update();
     } catch (error) {

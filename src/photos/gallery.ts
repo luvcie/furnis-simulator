@@ -1,9 +1,10 @@
-import { photoTypes, readPhoto, savePhoto } from "./storage.ts";
+import { deletePhotos, photoTypes, readPhoto, savePhoto } from "./storage.ts";
 import "./gallery.css";
 
 interface GalleryOptions {
   mapId: string;
   photoIds: string[];
+  onUpload: (id: string) => void;
   onChange: (ids: string[]) => void;
   onBusyChange?: (busy: boolean) => void;
 }
@@ -119,9 +120,14 @@ export function mountPhotos(root: HTMLElement, options: GalleryOptions): () => v
           : reason instanceof Error ? reason.message : "Could not save this photo.";
         break;
       }
-      if (signal.aborted) return;
+      if (signal.aborted) break;
     }
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      // Earlier files in this batch may already have committed before the abort.
+      await deletePhotos(mapId, added).catch(error => console.warn("Photo cleanup failed", error));
+      return;
+    }
+    added.forEach(options.onUpload);
     controls.disabled = false;
     onBusyChange?.(false);
     status.textContent = error ? `${added.length} of ${files.length} added. ${error}` : "Saved in this browser.";

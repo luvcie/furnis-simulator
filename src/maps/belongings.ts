@@ -30,7 +30,7 @@ export function furnitureLabel(item: MapFurnitureItem) {
   return item.label || furnitureCatalog[item.kind]?.label || (item.kind === "desk" ? "Desk" : "Furniture");
 }
 
-function inventoryEntries(map: ApartmentMap) {
+function inventoryEntries(map: Pick<ApartmentMap, "furniture">) {
   return map.furniture.flatMap(piece => [piece, ...(piece.belongings ?? [])]);
 }
 
@@ -42,7 +42,7 @@ export function modelReferences(map: ApartmentMap) {
   return inventoryEntries(map).filter(entry => entry.modelId);
 }
 
-export function attachmentIds(map: ApartmentMap) {
+export function attachmentIds(map: Pick<ApartmentMap, "furniture">) {
   const ids = { photos: new Set<string>(), models: new Set<string>() };
   for (const entry of inventoryEntries(map)) {
     entry.photoIds?.forEach(id => ids.photos.add(id));

@@ -1,6 +1,8 @@
 import { mountModel } from "../models/attachment.ts";
 import { openPhotoAssistant } from "./photo-assistant.ts";
-import { constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
+import { deleteModels } from "../models/storage.ts";
+import { deletePhotos } from "../photos/storage.ts";
+import { attachmentIds, constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
 import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
 import { formatLength, parseLength, type UnitSystem } from "../maps/units.ts";
 import { mountPhotos } from "../photos/gallery.ts";
@@ -104,6 +106,11 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   let unmountItemModel: (() => void) | undefined;
   let unmountItemPhotos: (() => void) | undefined;
   let uploads = 0;
+  // Only files created by this dialog are safe to remove before the last tab closes.
+  const newPhotos = new Set<string>();
+  const newModels = new Set<string>();
+  const trackPhoto = (id: string) => newPhotos.add(id);
+  const trackModel = (id: string) => newModels.add(id);
 
   find("#inv-title").textContent = title;
   find("#inv-size").textContent = `${formatLength(width, units)} × ${formatLength(depth, units)}`;
@@ -125,6 +132,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
 
   const unmountFurniturePhotos = mountPhotos(find("#inv-furniture-photos"), {
     mapId,
+    onUpload: trackPhoto,
     photoIds: draft.photoIds ?? [],
     onChange: ids => { draft.photoIds = ids; },
     onBusyChange: uploadChanged,
@@ -133,7 +141,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   find("#inv-furniture-photos h3").textContent = "Furniture photos";
 
   const unmountFurnitureModel = draft.kind === "desk" || draft.kind === "custom"
-    ? mountModel(find("#inv-furniture-model"), mapId, draft, "Furniture model", uploadChanged) : undefined;
+    ? mountModel(find("#inv-furniture-model"), mapId, draft, "Furniture model", uploadChanged, trackModel) : undefined;
 
   assistant.onclick = () => {
     if (uploads || (!form.hidden && !form.reportValidity())) return;
@@ -251,12 +259,13 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     placementHint(item);
     unmountItemPhotos = mountPhotos(itemPhotos, {
       mapId,
+      onUpload: trackPhoto,
       photoIds: item.photoIds ?? [],
       onChange: ids => { item.photoIds = ids; },
       onBusyChange: uploadChanged,
     });
     find("#inv-item-photos h3").textContent = "Item photos";
-    unmountItemModel = mountModel(find("#inv-item-model"), mapId, item, "Item model", uploadChanged);
+    unmountItemModel = mountModel(find("#inv-item-model"), mapId, item, "Item model", uploadChanged, trackModel);
     return true;
   }
 
@@ -363,6 +372,8 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     unmountItemModel?.();
     unmountFurniturePhotos();
     unmountItemPhotos?.();
+    void Promise.all([deletePhotos(mapId, [...newPhotos]), deleteModels(mapId, [...newModels])])
+      .catch(error => console.warn("Draft attachment cleanup failed", error));
     dialog.remove();
   }
   dialog.onkeydown = event => event.stopPropagation();
@@ -370,6 +381,9 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   find("#inv-close").onclick = find("#inv-cancel").onclick = () => dialog.close();
   save.onclick = () => {
     if (uploads || !form.hidden && !form.reportValidity()) return;
+    const keep = attachmentIds({ furniture: [draft] });
+    for (const id of keep.photos) newPhotos.delete(id);
+    for (const id of keep.models) newModels.delete(id);
     onSave(draft);
     dialog.close();
   };
