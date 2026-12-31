@@ -72,7 +72,7 @@ function checkImageProperties(data: DataView, start: number, end: number, depth 
 
 export async function checkPhotoSize(file: Blob) {
   const container = ["image/avif", "image/heic", "image/heif"].includes(file.type);
-  const bytes = container ? file : file.slice(0, file.type === "image/jpeg" ? 1024 * 1024 : 32);
+  const bytes = container || file.type === "image/jpeg" ? file : file.slice(0, 32);
   const data = new DataView(await bytes.arrayBuffer());
   if (container && data.byteLength >= 12 && tag(data, 4) === "ftyp" &&
       checkImageProperties(data, 0, data.byteLength)) return;

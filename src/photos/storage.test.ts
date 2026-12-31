@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { checkPhotoSize } from "./dimensions.ts";
 import { savePhoto } from "./storage.ts";
 
 test("rejects unsupported files and cancelled imports before decoding or storing data", async () => {
@@ -8,6 +9,18 @@ test("rejects unsupported files and cancelled imports before decoding or storing
   const photo = new Blob(["image"], { type: "image/jpeg" });
   const cancelled = AbortSignal.abort(new Error("Editor closed"));
   await expect(savePhoto("my-map", photo, cancelled)).rejects.toThrow("Editor closed");
+});
+
+test("checks JPEG dimensions after more than 1 MiB of APP metadata", async () => {
+  const app = new Uint8Array(65537);
+  app.set([0xff, 0xe2, 0xff, 0xff]);
+  const jpeg = (width: number) => new Blob([
+    new Uint8Array([0xff, 0xd8]),
+    ...Array(17).fill(app),
+    new Uint8Array([0xff, 0xc0, 0, 11, 8, 0, 20, width >> 8, width & 255, 1, 1, 17, 0, 0xff, 0xd9]),
+  ], { type: "image/jpeg" });
+  await expect(checkPhotoSize(jpeg(30))).resolves.toBeUndefined();
+  await expect(checkPhotoSize(jpeg(20000))).rejects.toThrow("megapixel");
 });
 
 test("rejects oversized JPEG and PNG dimensions before decoding", async () => {
