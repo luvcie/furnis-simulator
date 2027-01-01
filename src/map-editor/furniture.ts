@@ -43,6 +43,7 @@ export function renderFurnitureList(
   kind: string,
   onPlace: (kind: string) => void,
   onSelect: (item: MapFurnitureItem) => void,
+  onReview: () => void,
 ) {
   const count = items.reduce((total, item) => total + (item.belongings?.length ?? 0), 0);
   root.innerHTML = `
@@ -54,6 +55,7 @@ export function renderFurnitureList(
     ${placing ? `<label class="me-field"><span>Place on plan</span><select id="me-piece-kind"></select></label>
       <p class="me-hint">Click the plan to place it. You can then add photos and belongings.</p>`
       : '<button type="button" class="me-btn" id="me-add-piece">+ Add furniture</button>'}
+    ${count ? '<button type="button" class="me-btn" id="me-clutter">Review clutter</button>' : ""}
     <div class="me-room-list"></div>`;
   const select = root.querySelector("select");
   if (select) {
@@ -67,6 +69,8 @@ export function renderFurnitureList(
   } else {
     root.querySelector("button")!.onclick = () => onPlace(kind);
   }
+  const review = root.querySelector<HTMLButtonElement>("#me-clutter");
+  if (review) review.onclick = onReview;
   const list = root.querySelector(".me-room-list")!;
   for (const item of items) {
     const button = document.createElement("button");

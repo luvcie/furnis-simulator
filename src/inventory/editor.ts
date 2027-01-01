@@ -1,4 +1,5 @@
 import { mountModel } from "../models/attachment.ts";
+import { openOrganizer, positionFootprint } from "./organizer.ts";
 import { openPhotoAssistant } from "./photo-assistant.ts";
 import { deleteModels } from "../models/storage.ts";
 import { deletePhotos } from "../photos/storage.ts";
@@ -54,6 +55,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
         <div class="inv-line">
           <span id="inv-coverage"></span><meter min="0" max="1" aria-label="Estimated surface coverage"></meter>
         </div>
+        <button class="secondary" id="inv-organize" hidden>Organize</button>
         <p id="inv-help">Drag an item, click to place it or use the arrow keys to move it.</p>
         <h3>Add an item</h3>
         <div class="inv-presets"></div>
@@ -103,6 +105,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   const entries = new Map<Belonging, { row: HTMLButtonElement; shape: HTMLButtonElement }>();
   let selected: Belonging | undefined;
   const assistant = find<HTMLButtonElement>("#inv-assistant");
+  const organize = find<HTMLButtonElement>("#inv-organize");
   let unmountItemModel: (() => void) | undefined;
   let unmountItemPhotos: (() => void) | undefined;
   let uploads = 0;
@@ -127,7 +130,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
 
   function uploadChanged(busy: boolean) {
     uploads += busy ? 1 : -1;
-    save.disabled = assistant.disabled = uploads > 0;
+    save.disabled = assistant.disabled = organize.disabled = uploads > 0;
     status.textContent = uploads ? "Saving attachments…" : "";
   }
 
@@ -161,6 +164,24 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     });
   };
 
+  organize.onclick = () => {
+    if (uploads || !form.hidden && !form.reportValidity()) return;
+    openOrganizer(dialog, mapId, draft, units, proposal => {
+      for (const [index, { location, x, z, angle }] of proposal.entries()) {
+        const entry = items[index];
+        Object.assign(entry, { location, x, z, angle });
+        refreshEntry(entry);
+      }
+      if (selected) {
+        field("location").value = selected.location;
+        field("angle").value = String(Math.round(selected.angle * 180 / Math.PI) % 360);
+        placementHint(selected);
+      }
+      refreshCoverage();
+      status.textContent = "Layout applied to draft. Save inventory to keep it.";
+    });
+  };
+
   function refreshCoverage() {
     const fraction = surfaceCoverage(items, width, depth, round);
     coverage.value = fraction;
@@ -169,11 +190,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
 
   function position(item: Belonging) {
     const { shape } = entries.get(item)!;
-    shape.style.left = `${(0.5 + item.x / width) * 100}%`;
-    shape.style.top = `${(0.5 + item.z / depth) * 100}%`;
-    shape.style.width = `${item.width / width * 100}%`;
-    shape.style.height = `${item.depth / depth * 100}%`;
-    shape.style.transform = `translate(-50%, -50%) rotate(${-item.angle}rad)`;
+    positionFootprint(shape, item, width, depth);
   }
 
   function refreshEntry(item: Belonging) {
@@ -217,6 +234,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   }
 
   function updateCount() {
+    organize.hidden = !items.length || !supportsTop;
     find("#inv-count").textContent = String(items.length);
     find("#inv-empty").hidden = items.length > 0;
     find(".inv-presets").querySelectorAll("button").forEach(button => { button.disabled = items.length >= MAX_BELONGINGS_PER_PIECE; });

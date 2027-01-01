@@ -386,3 +386,93 @@
     flex-wrap: wrap;
   }
 }
+
+.organizer {
+  width: min(720px, 94vw);
+}
+.org-overview {
+  width: min(450px, 94vw);
+}
+.org-content {
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--pad);
+  overflow-wrap: anywhere;
+}
+.org-piece {
+  text-align: left;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #f2f4ee;
+  border-radius: 9px;
+}
+.org-piece:hover {
+  background: #e2ebe2;
+}
+.org-piece small {
+  display: block;
+  color: var(--muted);
+  font-weight: normal;
+}
+.org-piece span:last-child {
+  flex: none;
+  color: var(--green);
+}
+.org-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 14px;
+}
+.org-comparison .inv-stage {
+  margin-block: 8px;
+  height: clamp(120px, 23dvh, 185px);
+}
+.org-comparison .inv-board {
+  width: min(100%, calc((clamp(120px, 23dvh, 185px) - 36px) * var(--aspect)));
+  background: linear-gradient(to top, #c4decb var(--clear), #e7dece var(--clear));
+  overflow: hidden;
+  touch-action: auto;
+}
+.org-comparison .inv-board, .org-comparison .inv-object {
+  cursor: default;
+}
+.org-comparison .inv-object {
+  display: grid;
+  place-items: center;
+}
+.org-comparison .inv-object b {
+  font: 600 10px/1 system-ui, sans-serif;
+  color: white;
+  text-shadow: 0 1px 3px #162b25, 0 0 2px #162b25;
+}
+.org-plan:empty {
+  display: none;
+}
+.org-plan {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #eff3ed;
+}
+.org-content summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+.org-content details p {
+  margin: 8px 0;
+}
+.org-content [role="alert"] {
+  color: #983d2f;
+}
+.org-content [role="alert"]:empty {
+  display: none;
+}
+.org-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

@@ -4,6 +4,8 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { reviewLayout } from "../src/inventory/organization.ts";
+import { normalizeApartmentMap } from "../src/maps/schema.ts";
 import { parseSuggestions, type Suggestion } from "../src/inventory/suggestions.ts";
 import { jpegPrefix } from "../src/photos/backup.ts";
 import { jpeg, oversizedJpeg } from "./jpeg-fixture.ts";
@@ -42,7 +44,7 @@ test("stdio tools expose only linked photos and create separate, validated revie
     });
     expect(init.capabilities.tools).toBeDefined();
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    expect((await request("tools/list", {})).tools).toHaveLength(3);
+    expect((await request("tools/list", {})).tools).toHaveLength(4);
     const list = await call("list_furniture", {});
     const [desk] = JSON.parse(list.content[0].text);
     expect(desk.surface.width).toBe(1.65);
@@ -68,6 +70,19 @@ test("stdio tools expose only linked photos and create separate, validated revie
     const proposal = join(folder, files[0]);
     expect((await stat(proposal)).mode & 0o077).toBe(0);
     expect(parseSuggestions(JSON.parse(await readFile(proposal, "utf8")))).toEqual({ version: 1, apartmentId: "my-apartment", furnitureId: "desk", items });
+    const move = { id: "mug", location: "top", x: 0.3, z: 0, angle: 0, reason: "Keep drinks away from the laptop." };
+    const suggest = (moves: object[]) => call("propose_layout", { furnitureId: "desk", moves });
+    expect((await suggest([{ ...move, x: 2 }])).isError).toBeTrue();
+    expect((await suggest([{ ...move, modelId: photoId }])).isError).toBeTrue();
+    expect((await suggest([move])).isError).toBeFalsy();
+    const layouts = (await readdir(folder)).filter(name => name.endsWith(".layout.json"));
+    expect(layouts).toHaveLength(1);
+    const layout = join(folder, layouts[0]);
+    expect((await stat(layout)).mode & 0o077).toBe(0);
+    const piece = normalizeApartmentMap(JSON.parse(snapshot))!.furniture[0];
+    const preview = reviewLayout(JSON.parse(await readFile(layout, "utf8")), "my-apartment", piece);
+    expect(preview.items[0].x).toBe(0.3);
+    expect(preview.reasons.get("mug")).toBe(move.reason);
     expect(await readFile(file, "utf8")).toBe(snapshot);
   } finally {
     child.kill();
