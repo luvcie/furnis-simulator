@@ -62,16 +62,18 @@ export function mountPhotos(root: HTMLElement, options: GalleryOptions): () => v
     if (!signal.aborted) renderThumbnails();
   }
 
+  let previewRevision = 0;
   async function showPreview(id: string) {
+    const revision = ++previewRevision;
     const blob = await readPhoto(mapId, id).catch(() => undefined);
-    if (signal.aborted || !ids.includes(id)) return;
+    if (signal.aborted || revision !== previewRevision || !ids.includes(id)) return;
     if (!blob) {
       status.textContent = "The original photo is unavailable on this device.";
       return;
     }
     clearPreview();
     preview.src = URL.createObjectURL(blob);
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
   }
 
   function renderThumbnails() {
