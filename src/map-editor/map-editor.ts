@@ -680,15 +680,16 @@ export function mountMapEditor(
       inspector.innerHTML = `${piece ? '<div class="me-card" id="me-piece"></div>' : ""}
         <div class="me-card" id="me-furniture"></div>`;
       if (piece) {
-        renderFurnitureInspector(inspector.querySelector("#me-piece")!, piece, unit, next => {
+        renderFurnitureInspector(inspector.querySelector("#me-piece")!, piece, unit, changes => {
           // A change on blur must keep the next click target mounted.
           pushUndo();
-          Object.assign(piece, next);
+          Object.assign(piece, changes);
           persist();
           syncToolbar();
           renderCanvas();
           const label = inspector.querySelectorAll("#me-furniture .me-room-item span:first-child")[map.furniture.indexOf(piece)];
           if (label) label.textContent = furnitureLabel(piece);
+          return piece;
         }, () => manageBelongings(piece), deleteSelected, showToast);
       }
       bindFurnitureList();

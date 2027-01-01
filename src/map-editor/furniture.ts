@@ -82,11 +82,13 @@ export function renderFurnitureList(
   }
 }
 
+type FurnitureEdit = Partial<Pick<MapFurnitureItem, "label" | "angle" | "width" | "depth" | "height">>;
+
 export function renderFurnitureInspector(
   root: HTMLElement,
   item: MapFurnitureItem,
   units: UnitSystem,
-  update: (next: MapFurnitureItem) => void,
+  update: (changes: FurnitureEdit) => MapFurnitureItem,
   manage: () => void,
   remove: () => void,
   notify: (message: string) => void,
@@ -116,11 +118,11 @@ export function renderFurnitureInspector(
   refreshSummary();
   const name = root.querySelector<HTMLInputElement>("#me-piece-name")!;
   name.value = furnitureLabel(item);
-  name.onchange = () => update({ ...item, label: name.value.trim() || undefined });
+  name.onchange = () => { item = update({ label: name.value.trim() || undefined }); };
   const angle = root.querySelector<HTMLInputElement>("#me-piece-angle")!;
   angle.value = String(Math.round(item.angle * 180 / Math.PI));
   angle.onchange = () => {
-    if (Number.isFinite(angle.valueAsNumber)) update({ ...item, angle: angle.valueAsNumber % 360 * Math.PI / 180 });
+    if (Number.isFinite(angle.valueAsNumber)) item = update({ angle: angle.valueAsNumber % 360 * Math.PI / 180 });
     else angle.value = String(Math.round(item.angle * 180 / Math.PI));
   };
   if (measured) for (const key of dimensions) {
@@ -135,14 +137,14 @@ export function renderFurnitureInspector(
         notify("Enter a length between 5 cm and 20 m.");
         return;
       }
-      const next = { ...item, [key]: length / (item.scale ?? 1) };
-      const surface = furnitureSurface(next);
+      const change = { [key]: length / (item.scale ?? 1) };
+      const surface = furnitureSurface({ ...item, ...change });
       if (items.some(entry => entry.location === "top" && !fitsSurface(entry, surface.width, surface.depth, surface.round))) {
         field.value = formatLengthInput(value, units);
         notify("Move belongings away from the edge before shrinking this piece.");
         return;
       }
-      update(next);
+      item = update(change);
       value = length;
       field.value = formatLengthInput(length, units);
       refreshSummary();
