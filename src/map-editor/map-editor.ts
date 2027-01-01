@@ -1,4 +1,4 @@
-import { openAttachmentSession } from "../maps/attachment-session.ts";
+import type { ApartmentSession } from "../maps/attachment-session.ts";
 import { openInventory } from "../inventory/editor.ts";
 import { attachmentIds, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { deleteModels } from "../models/storage.ts";
@@ -21,7 +21,6 @@ import {
 } from "../maps/geometry.ts";
 import {
   cloneMap,
-  createBlankMap,
   createId,
   FLOOR_MATERIALS,
   type ApartmentMap,
@@ -68,14 +67,12 @@ const MAX_HISTORY = 50;
 
 export function mountMapEditor(
   container: HTMLElement,
-  initialMapId: string | null,
+  session: ApartmentSession,
   callbacks: MapEditorCallbacks,
   initialPieceId?: string,
 ) {
   let url = location.href;
-  const existing = initialMapId ? getCustomMap(initialMapId) : null;
-  let map: ApartmentMap = existing ? cloneMap(existing) : createBlankMap("My apartment");
-  const closeAttachments = openAttachmentSession(map.id);
+  let map = session.map;
   let importRevision = 0;
   // A field may still have focus when an older file finishes reading.
   const invalidateImport = () => { importRevision++; };
@@ -234,12 +231,12 @@ export function mountMapEditor(
     }, 2400);
   }
 
-  const writer = new MapWriter(existing?.updatedAt, error => {
+  const writer = new MapWriter(session.savedAt, error => {
     if (canvas.isConnected) showToast(error instanceof MapConflictError
       ? `${error.message} Export your draft before reloading.`
       : "Could not save. Export a backup before leaving.");
   });
-  let started = !!existing;
+  let started = session.savedAt !== undefined;
   async function persist() {
     importRevision++;
     if (!started && !map.walls.length && !map.furniture.length) return;
@@ -1681,7 +1678,7 @@ export function mountMapEditor(
   function dispose() {
     cancelAnimationFrame(frame);
     closeInventory?.();
-    void writer.flush().then(closeAttachments);
+    void writer.flush().then(session.close);
     container.removeEventListener("input", invalidateImport);
     resizeObserver.disconnect();
     canvas.removeEventListener("pointerdown", onPointerDown);

@@ -1,4 +1,4 @@
-import { openAttachmentSession } from "../maps/attachment-session.ts";
+import type { ApartmentSession } from "../maps/attachment-session.ts";
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -29,7 +29,6 @@ import {
   roomLabelPoint,
 } from "../maps/geometry.ts";
 import {
-  cloneMap,
   createId,
   type ApartmentMap,
   type MapFurnitureItem,
@@ -72,11 +71,10 @@ const QUICK_FURNITURE: { kind: string; label: string }[] = [
 
 export function mountCustomApartmentViewer(
   container: HTMLElement,
-  initialMap: ApartmentMap,
+  session: ApartmentSession,
   callbacks: CustomViewerCallbacks,
 ) {
-  const map = cloneMap(initialMap);
-  const closeAttachments = openAttachmentSession(map.id);
+  const { map } = session;
   const unit = readUnitSystem();
   let preset: GraphicsPreset = readGraphicsPreset(
     undefined,
@@ -849,7 +847,7 @@ export function mountCustomApartmentViewer(
     shell.dispose();
     for (const built of builtFurniture.values()) built.dispose();
     models.dispose();
-    void writer.flush().then(closeAttachments);
+    void writer.flush().then(session.close);
     sunLight.shadow.dispose();
     renderer.dispose();
   }
