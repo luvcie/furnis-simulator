@@ -160,11 +160,19 @@ function routeFromLocation(): void {
   navigateToPicker(false);
 }
 
+let flushingHistory: MountedView | null = null;
 window.addEventListener("popstate", async () => {
-  // History changes the URL before we can finish saving the outgoing view.
+  // Back and Forward already changed the URL. Flush once, then route to the latest location.
   const view = activeView;
   if (view) {
-    const saved = await view.flush();
+    if (flushingHistory === view) return;
+    flushingHistory = view;
+    let saved: boolean;
+    try {
+      saved = await view.flush();
+    } finally {
+      if (flushingHistory === view) flushingHistory = null;
+    }
     if (view !== activeView) return;
     if (!saved) {
       history.pushState(null, "", view.url);
