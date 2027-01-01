@@ -1600,6 +1600,7 @@ export function mountMapEditor(
     try {
       const imported = await importApartmentFile(file, map.id);
       if (!canvas.isConnected || revision !== importRevision) {
+        // Import remaps every attachment to a fresh ID, even for this apartment’s own backup.
         const ids = attachmentIds(imported);
         await Promise.all([deletePhotos(imported.id, [...ids.photos]), deleteModels(imported.id, [...ids.models])]);
         return;

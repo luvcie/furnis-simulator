@@ -115,7 +115,7 @@ export function openPhotoAssistant(
       return { check, item };
     });
     refresh();
-    choices[0].check.focus();
+    choices[0]?.check.focus();
   }
 
   find("#assistant-import").onclick = () => input.click();
