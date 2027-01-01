@@ -139,6 +139,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
   const locationValue = (entry: Belonging) => entry.compartmentId ? "space:" + entry.compartmentId : entry.location;
   const refreshStorage = mountStorage(dialog, draft, units, () => {
     refreshLocations();
+    updateCount();
     for (const entry of items) refreshEntry(entry);
     if (selected) placementHint(selected);
   });
@@ -259,7 +260,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
   }
 
   function updateCount() {
-    organize.hidden = !items.length || !supportsTop;
+    organize.hidden = !items.length || (!supportsTop && !draft.compartments?.length);
     find("#inv-count").textContent = String(items.length);
     find("#inv-empty").hidden = items.length > 0;
     find(".inv-presets").querySelectorAll("button").forEach(button => { button.disabled = items.length >= MAX_BELONGINGS_PER_PIECE; });

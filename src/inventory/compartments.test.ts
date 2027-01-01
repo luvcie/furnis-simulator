@@ -76,3 +76,30 @@ test("layout review checks final contents for swaps and detects changed assignme
   file.base = layoutBase(piece);
   expect(() => review([move])).toThrow("too large");
 });
+
+test("import rejects reserved and duplicate names after trimming and truncation without losing items", () => {
+  const long = "A".repeat(80);
+  const labels = ["  Left drawer ", "LEFT DRAWER", " inside ", "On TOP", long + "1", long + "2"];
+  const compartments = labels.map((label, index) => ({ ...drawer, label, id: String(index) }));
+  const belongings = compartments.map(({ id }) => ({ ...box, id, compartmentId: id }));
+  const piece = normalizeApartmentMap({ walls: [], furniture: [{ ...desk(...belongings), compartments }] })!.furniture[0];
+  expect(piece.compartments?.map(space => space.label)).toEqual(["Left drawer", long]);
+  expect(piece.belongings?.map(item => locationLabel(piece, item))).toEqual([
+    "Left drawer", "Inside", "Inside", "Inside", long, "Inside",
+  ]);
+});
+
+test("storage-only layouts allow exact fits despite rounding and reject real overflow or top moves", () => {
+  const exact = 0.1 + 0.2;
+  const piece = { ...desk({ ...box, compartmentId: undefined, width: exact, depth: exact, height: exact }),
+    kind: "opal", compartments: [{ ...drawer, width: 0.3, depth: 0.3, height: 0.3 }] };
+  const propose = (move: object) => reviewLayout({
+    version: 1, apartmentId: "home", furnitureId: piece.id, base: layoutBase(piece),
+    moves: [{ id: box.id, reason: "Put away", ...move }],
+  }, "home", piece);
+  const inside = { location: "inside", compartmentId: drawer.id };
+  expect(propose(inside).items[0].compartmentId).toBe(drawer.id);
+  expect(() => propose({ location: "top", x: 0, z: 0, angle: 0 })).toThrow("Invalid location");
+  piece.belongings![0].height += 0.001;
+  expect(() => propose(inside)).toThrow("too large");
+});

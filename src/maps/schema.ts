@@ -293,6 +293,15 @@ function normalizePhotoIds(raw: unknown) {
   return [...new Set(raw.filter(isAssetId))];
 }
 
+export function normalizeCompartmentLabel(raw: unknown, spaces: Compartment[] = [], editing?: Compartment) {
+  if (typeof raw !== "string") return;
+  const label = raw.trim().slice(0, 80).trimEnd();
+  const name = label.toLowerCase();
+  if (!name || name === "inside" || name === "on top" ||
+      spaces.some(space => space !== editing && space.label.toLowerCase() === name)) return;
+  return label;
+}
+
 function normalizeCompartments(entries: unknown[]) {
   const spaces: Compartment[] = [];
   for (const entry of entries) {
@@ -300,9 +309,9 @@ function normalizeCompartments(entries: unknown[]) {
     if (!entry || typeof entry !== "object") continue;
     const { id, label, width, depth, height } = entry as Compartment;
     if (typeof id !== "string" || !id.trim() || id.length > 120 || spaces.some(space => space.id === id) ||
-        typeof label !== "string" || !label.trim() ||
         ![width, depth, height].every(n => Number.isFinite(n) && n >= 0.001 && n <= 10)) continue;
-    spaces.push({ id, label: label.trim().slice(0, 80), width, depth, height });
+    const normalized = normalizeCompartmentLabel(label, spaces);
+    if (normalized) spaces.push({ id, label: normalized, width, depth, height });
   }
   return spaces;
 }

@@ -1,4 +1,4 @@
-import { createId, MAX_COMPARTMENTS, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
+import { createId, MAX_COMPARTMENTS, normalizeCompartmentLabel, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
 import { parseLength, type UnitSystem } from "../maps/units.ts";
 import { formatVolume, removeCompartment, storageUsage } from "./compartments.ts";
 
@@ -41,10 +41,8 @@ export function mountStorage(
     }
     form.onsubmit = event => {
       event.preventDefault();
-      const label = field("label").value.trim();
-      const name = label.toLowerCase();
-      if (!label || name === "inside" || name === "on top" ||
-          piece.compartments?.some(other => other !== space && other.label.toLowerCase() === name)) {
+      const label = normalizeCompartmentLabel(field("label").value, piece.compartments, space);
+      if (!label) {
         alert.textContent = "Give this space a unique name.";
         field("label").focus();
         return;

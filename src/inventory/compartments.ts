@@ -31,6 +31,7 @@ export function storageUsage(piece: MapFurnitureItem, items = piece.belongings ?
     ...space, capacityLiters: liters(space), usedLiters: 0, freeLiters: 0, count: 0, oversized: 0, overCapacity: false,
   }));
   if (!spaces.length) return spaces;
+  const toleranceMeters = 1e-9;
   const byId = new Map(spaces.map(space => [space.id, space]));
   for (const item of items) {
     if (item.location !== "inside" || !item.compartmentId) continue;
@@ -38,9 +39,9 @@ export function storageUsage(piece: MapFurnitureItem, items = piece.belongings ?
     if (!space) continue;
     space.count++;
     space.usedLiters += liters(item);
-    if (item.height > space.height ||
-        Math.min(item.width, item.depth) > Math.min(space.width, space.depth) ||
-        Math.max(item.width, item.depth) > Math.max(space.width, space.depth)) space.oversized++;
+    if (item.height > space.height + toleranceMeters ||
+        Math.min(item.width, item.depth) > Math.min(space.width, space.depth) + toleranceMeters ||
+        Math.max(item.width, item.depth) > Math.max(space.width, space.depth) + toleranceMeters) space.oversized++;
   }
   for (const space of spaces) {
     const remaining = space.capacityLiters - space.usedLiters;

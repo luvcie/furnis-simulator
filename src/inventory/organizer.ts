@@ -117,7 +117,7 @@ export function openOrganizer(
   parent: HTMLDialogElement, mapId: string, piece: MapFurnitureItem, units: UnitSystem,
   apply: (items: Belonging[]) => void,
 ) {
-  const { width, depth, round } = furnitureSurface(piece);
+  const { width, depth, round, supportsTop } = furnitureSurface(piece);
   const original = piece.belongings ?? [];
   const current = analyzePiece(piece);
   const itemNumbers = new Map(original.map((item, index) => [item.id, index + 1]));
@@ -145,6 +145,19 @@ export function openOrganizer(
   let proposal: Belonging[] | undefined;
 
   function compare(section: HTMLElement, title: string, items: Belonging[], stats: typeof current) {
+    if (!supportsTop) {
+      section.innerHTML = `<h3>${title}</h3>`;
+      const spaces = storageUsage(piece, items);
+      for (const space of spaces) {
+        const row = document.createElement("p");
+        row.textContent = `${space.label} · ${space.count} stored · ~${formatVolume(space.freeLiters, units)} free`;
+        section.append(row);
+      }
+      const general = document.createElement("p");
+      general.textContent = `Inside · ${stats.inside - spaces.reduce((total, space) => total + space.count, 0)} unassigned`;
+      section.append(general);
+      return;
+    }
     section.innerHTML = `<h3>${title}</h3><div class="inv-stage"><div class="inv-board"></div></div>
       <strong>${formatLength(stats.front, units)} clear at the front</strong>
       <p>~${percent(stats.coverage)} covered · ${stats.inside} inside${stats.overlaps ? ` · ${stats.overlaps} overlapping pair${stats.overlaps === 1 ? "" : "s"}` : ""}</p>`;
@@ -180,7 +193,7 @@ export function openOrganizer(
       (reasons || stats.front > current.front + 0.001 || current.overlaps > 0);
     proposal = useful ? items : undefined;
     accept.disabled = !proposal;
-    reset.hidden = !reasons;
+    reset.hidden = !supportsTop || !reasons;
     alert.textContent = "";
     plan.replaceChildren();
     after.hidden = !proposal;
@@ -202,6 +215,7 @@ export function openOrganizer(
       }
     } else {
       plan.textContent = reasons ? "This proposal matches your current layout." :
+        !supportsTop ? "Import an agent layout to compare storage assignments." :
         !current.onTop ? "All items are inside. Place an item on top or import an agent layout." :
         items ? "The local layout would leave no more space at the front." :
         "These items don’t fit in neat rows. Try moving a less-used item inside, then review again.";
@@ -221,7 +235,7 @@ export function openOrganizer(
   }
 
   compare(before, "Current", original, current);
-  const local = clearFront(piece);
+  const local = supportsTop ? clearFront(piece) : undefined;
   show(local);
   reset.onclick = () => show(local);
   cancel.onclick = () => dialog.close();
@@ -255,7 +269,7 @@ export function openOrganizer(
       proposal = undefined;
       plan.replaceChildren();
       after.hidden = true;
-      reset.hidden = false;
+      reset.hidden = !supportsTop;
       alert.textContent = error instanceof SyntaxError ? "Invalid JSON. Choose a .layout.json file." :
         error instanceof Error ? error.message : "Could not read the layout.";
     } finally {
