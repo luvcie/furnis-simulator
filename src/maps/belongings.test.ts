@@ -87,3 +87,13 @@ test("the full room label avoids narrow pieces above its center and rotated and 
   expect(hitFurniture([table], 0, 0, 0.5, 0.16)).toBe(table);
   expect(hitFurniture([table], 0, 0, 0.3, 0.16)).toBeUndefined();
 });
+
+test("only measured desks and custom pieces retain furniture GLBs", () => {
+  const modelId = "ab".repeat(16);
+  const map = createBlankMap();
+  map.furniture = ["desk", "custom", "cloud", "linen", "writing"].map(kind => ({
+    ...createFurniture(kind, 1, 1), modelId,
+  }));
+  expect(normalizeApartmentMap(map)!.furniture.map(piece => piece.modelId))
+    .toEqual([modelId, modelId, undefined, undefined, undefined]);
+});

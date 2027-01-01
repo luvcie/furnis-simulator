@@ -96,6 +96,7 @@ async function openCustomView(
       return;
     }
     if (session) {
+      // Each view waits for its writes before navigating. A viewer conflict exits to the picker.
       const onBack = () => navigateToPicker();
       if ("mountMapEditor" in view) {
         document.title = "Floor Plan Editor · Furnis Simulator";
@@ -173,6 +174,7 @@ window.addEventListener("popstate", async () => {
     } finally {
       if (flushingHistory === view) flushingHistory = null;
     }
+    // An in-app navigation that finished first has already pushed its own destination URL.
     if (view !== activeView) return;
     if (!saved) {
       history.pushState(null, "", view.url);

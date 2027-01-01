@@ -103,6 +103,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     return mesh;
   }
 
+  // Only measured desks and custom pieces accept GLBs. Both use the measured height as their top.
   const model = item.modelId && models?.instantiate(item, { width: w, depth: d, height: h }, item.id);
   if (model) {
     group.add(model);
