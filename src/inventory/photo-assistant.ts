@@ -1,6 +1,6 @@
 import { downloadJson } from "../map-editor/export.ts";
 import { furnitureLabel, furnitureSurface, photoReferences } from "../maps/belongings.ts";
-import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
+import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
 import type { UnitSystem } from "../maps/units.ts";
 import { exportApartmentFile } from "../photos/backup.ts";
 import { agentSnapshot, parseSuggestions, proposedBelongings, type Suggestion } from "./suggestions.ts";
@@ -76,7 +76,7 @@ export function openPhotoAssistant(
   const checked = () => choices.filter(choice => choice.check.checked).map(choice => choice.item);
   function refresh() {
     const count = checked().length;
-    const remaining = 250 - existing.length;
+    const remaining = MAX_BELONGINGS_PER_PIECE - existing.length;
     apply.disabled = count === 0 || count > remaining;
     apply.textContent = count ? `Add selected (${count})` : "Add selected";
     status.textContent = count > remaining ? `Room for ${remaining} more items.` :
@@ -145,7 +145,7 @@ export function openPhotoAssistant(
   };
   apply.onclick = () => {
     const items = checked();
-    if (!items.length || items.length + existing.length > 250) return;
+    if (!items.length || items.length + existing.length > MAX_BELONGINGS_PER_PIECE) return;
     add(proposedBelongings(items, existing, supportsTop ? width : 0, depth, round));
     dialog.close();
   };

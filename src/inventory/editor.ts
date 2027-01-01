@@ -3,7 +3,7 @@ import { openPhotoAssistant } from "./photo-assistant.ts";
 import { deleteModels } from "../models/storage.ts";
 import { deletePhotos } from "../photos/storage.ts";
 import { attachmentIds, constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
-import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
+import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
 import { formatLength, parseLength, type UnitSystem } from "../maps/units.ts";
 import { mountPhotos } from "../photos/gallery.ts";
 import { addFromPreset, presets } from "./presets.ts";
@@ -117,6 +117,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   board.style.setProperty("--aspect", String(width / depth));
   if (round) board.style.borderRadius = "50%";
   if (!supportsTop) {
+    for (const entry of items) entry.location = "inside";
     find("#inv-help").textContent = "This piece has no supporting surface. Items are stored inside.";
     find(".inv-stage").hidden = true;
     find("#inv-size").parentElement!.hidden = true;
@@ -145,6 +146,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
 
   assistant.onclick = () => {
     if (uploads || (!form.hidden && !form.reportValidity())) return;
+    // The assistant checks the full selection against the remaining capacity before calling back.
     openPhotoAssistant(dialog, mapId, draft, units, additions => {
       for (const entry of additions) {
         items.push(entry);
@@ -217,7 +219,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   function updateCount() {
     find("#inv-count").textContent = String(items.length);
     find("#inv-empty").hidden = items.length > 0;
-    find(".inv-presets").querySelectorAll("button").forEach(button => { button.disabled = items.length >= 250; });
+    find(".inv-presets").querySelectorAll("button").forEach(button => { button.disabled = items.length >= MAX_BELONGINGS_PER_PIECE; });
   }
 
   function placementHint(item: Belonging) {
@@ -316,7 +318,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
       selected[key] = meters;
     }
     constrainToSurface(selected, width, depth, round);
-    if (!fitsSurface(selected, width, depth, round)) {
+    if (!supportsTop || !fitsSurface(selected, width, depth, round)) {
       selected.location = "inside";
       field("location").value = "inside";
     }
@@ -367,6 +369,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   };
 
   function cleanup() {
+    // Unmount aborts in-flight writes and rolls back any uploads that finish after cancellation.
     unmountFurnitureModel?.();
     unmountItemModel?.();
     unmountFurniturePhotos();

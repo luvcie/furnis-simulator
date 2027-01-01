@@ -34,6 +34,7 @@ export interface MapRoom {
   points: [number, number][];
 }
 
+export const MAX_BELONGINGS_PER_PIECE = 250;
 export const belongingKinds = ["box", "book", "mug", "laptop", "keyboard", "bottle", "plant", "phone"] as const;
 
 export interface Belonging {
@@ -283,7 +284,7 @@ function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belon
   const ids = new Set<string>();
   const items: Belonging[] = [];
   for (const entry of entries) {
-    if (items.length >= 250) break;
+    if (items.length >= MAX_BELONGINGS_PER_PIECE) break;
     if (!entry || typeof entry !== "object") continue;
     const raw = entry as Partial<Belonging>;
     const id = typeof raw.id === "string" && raw.id && !ids.has(raw.id) ? raw.id : createId("object");
