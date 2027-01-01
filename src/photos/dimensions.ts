@@ -54,15 +54,20 @@ function checkWebP(data: DataView) {
 function checkImageProperties(data: DataView, start: number, end: number, depth = 0): boolean {
   let found = false;
   for (let pos = start; pos + 8 <= end;) {
-    const length = data.getUint32(pos) || end - pos;
-    if (length < 8 || pos + length > end) return false;
+    const size = data.getUint32(pos);
+    const header = size === 1 ? 16 : 8;
+    if (pos + header > end) return false;
+    const length = size === 1 ? Number(data.getBigUint64(pos + 8)) : size || end - pos;
+    if (length < header || length > end - pos) return false;
     const type = tag(data, pos + 4);
+    const payload = pos + header;
     if (type === ["meta", "iprp", "ipco"][depth]) {
-      const offset = pos + (depth === 0 ? 12 : 8);
+      const offset = payload + (depth === 0 ? 4 : 0);
       if (!checkImageProperties(data, offset, pos + length, depth + 1)) return false;
       found = true;
-    } else if (depth === 3 && type === "ispe" && length >= 20) {
-      checkSize(data.getUint32(pos + 12), data.getUint32(pos + 16));
+    } else if (depth === 3 && type === "ispe") {
+      if (length < header + 12) return false;
+      checkSize(data.getUint32(payload + 4), data.getUint32(payload + 8));
       found = true;
     }
     pos += length;

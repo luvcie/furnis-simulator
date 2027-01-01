@@ -49,3 +49,26 @@ test("rejects oversized WebP and HEIF-family photos before decoding", async () =
     await expect(savePhoto("home", new Blob([file], { type }))).rejects.toThrow("megapixel");
   }
 });
+
+test("HEIF extended box headers preserve image limits and stay within the parent", async () => {
+  const file = new Uint8Array(76);
+  const data = new DataView(file.buffer);
+  for (const [offset, tag, length] of [[0, "ftyp", 12], [12, "meta", 1], [32, "iprp", 44],
+    [40, "ipco", 36], [48, "ispe", 1]] as const) {
+    data.setUint32(offset, length);
+    file.set(new TextEncoder().encode(tag), offset + 4);
+  }
+  data.setBigUint64(20, 64n);
+  data.setBigUint64(56, 28n);
+  data.setUint32(68, 640);
+  data.setUint32(72, 480);
+  const check = () => checkPhotoSize(new Blob([file], { type: "image/heif" }));
+  await expect(check()).resolves.toBeUndefined();
+  data.setUint32(68, 20000);
+  await expect(check()).rejects.toThrow("megapixel");
+  for (const invalid of [8n, 29n, 2n ** 60n]) {
+    data.setBigUint64(56, invalid);
+    await expect(check()).rejects.toThrow("Cannot read");
+  }
+  await expect(checkPhotoSize(new Blob([file.slice(0, 24)], { type: "image/avif" }))).rejects.toThrow("Cannot read");
+});
