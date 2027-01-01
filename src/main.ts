@@ -1,17 +1,23 @@
 import { apartments } from "./apartments/catalog.ts";
 import { viewerBundleUrl, type ApartmentListing, type ApartmentViewerBundle } from "./apartments/types.ts";
 import { prepareResidence, showResidenceLoadError } from "./assets/load-residence.ts";
-import { getCustomMap } from "./maps/storage.ts";
+import type { ApartmentSession } from "./maps/attachment-session.ts";
 import { renderPicker } from "./picker.ts";
 import { readGraphicsPreset } from "./viewer/graphics-settings.ts";
 
-let cleanupMountedView: (() => void) | null = null;
+interface MountedView {
+  readonly url: string;
+  flush: () => Promise<boolean>;
+  dispose: () => void;
+}
+
+let activeView: MountedView | null = null;
+let navigation = 0;
 
 function unmountActiveView(): void {
-  if (cleanupMountedView) {
-    cleanupMountedView();
-    cleanupMountedView = null;
-  }
+  navigation++;
+  activeView?.dispose();
+  activeView = null;
   const mount = document.getElementById("app-mount");
   if (mount) {
     mount.innerHTML = "";
@@ -57,54 +63,65 @@ async function openApartment(apartment: ApartmentListing): Promise<void> {
   }
 }
 
-async function openMapEditor(mapId: string | null, pushUrl = true): Promise<void> {
+async function openCustomView(
+  mapId: string | null,
+  mode: "editor" | "viewer",
+  pushUrl = true,
+  pieceId?: string,
+): Promise<void> {
   const picker = document.getElementById("apartment-picker");
   const mount = document.getElementById("app-mount");
   if (!picker || !mount) throw new Error("Missing app mount");
 
   unmountActiveView();
+  const revision = navigation;
   picker.hidden = true;
   mount.hidden = false;
-  document.title = "Floor Plan Editor · Furnis Simulator";
-
   if (pushUrl) {
-    const nextUrl = mapId ? `?editor=${encodeURIComponent(mapId)}` : "?editor=new";
-    history.pushState(null, "", nextUrl);
+    const id = encodeURIComponent(mapId ?? "new");
+    const url = mode === "editor" ? `?editor=${id}` : `?custom=${id}&graphics=${readGraphicsPreset()}`;
+    history.pushState(null, "", url);
   }
 
-  const { mountMapEditor } = await import("./map-editor/map-editor.ts");
-  cleanupMountedView = mountMapEditor(mount, mapId, {
-    onBack: () => navigateToPicker(),
-    onOpen3D: (savedMap) => void openCustomViewer(savedMap.id, true),
-  });
-}
-
-async function openCustomViewer(mapId: string, pushUrl = true): Promise<void> {
-  const map = getCustomMap(mapId);
-  if (!map) {
-    navigateToPicker(false);
-    return;
+  let session: ApartmentSession | null = null;
+  try {
+    const [{ openAttachmentSession }, view] = await Promise.all([
+      import("./maps/attachment-session.ts"),
+      mode === "editor" ? import("./map-editor/map-editor.ts") : import("./custom-viewer/custom-viewer.ts"),
+    ]);
+    if (revision !== navigation) return;
+    session = await openAttachmentSession(mapId);
+    if (revision !== navigation) {
+      session?.close();
+      return;
+    }
+    if (session) {
+      // Each view waits for its writes before navigating. A viewer conflict exits to the picker.
+      const onBack = () => navigateToPicker();
+      if ("mountMapEditor" in view) {
+        document.title = "Floor Plan Editor · Furnis Simulator";
+        activeView = view.mountMapEditor(mount, session, {
+          onBack,
+          onOpen3D: id => void openCustomView(id, "viewer"),
+        }, pieceId);
+      } else {
+        document.title = `${session.map.name} · Furnis Simulator`;
+        activeView = view.mountCustomApartmentViewer(mount, session, {
+          onBack,
+          onEditMap: (map, piece) => void openCustomView(map.id, "editor", true, piece),
+        });
+      }
+      return;
+    }
+  } catch (error) {
+    session?.close();
+    if (revision !== navigation) return;
+    console.error("Could not open apartment", error);
+    alert("Could not open this apartment. Please try again.");
   }
-
-  const picker = document.getElementById("apartment-picker");
-  const mount = document.getElementById("app-mount");
-  if (!picker || !mount) throw new Error("Missing app mount");
-
-  unmountActiveView();
-  picker.hidden = true;
-  mount.hidden = false;
-  document.title = `${map.name} · Furnis Simulator`;
-
-  if (pushUrl) {
-    const graphics = readGraphicsPreset();
-    history.pushState(null, "", `?custom=${encodeURIComponent(map.id)}&graphics=${graphics}`);
-  }
-
-  const { mountCustomApartmentViewer } = await import("./custom-viewer/custom-viewer.ts");
-  cleanupMountedView = mountCustomApartmentViewer(mount, map, {
-    onBack: () => navigateToPicker(),
-    onEditMap: (updatedMap) => void openMapEditor(updatedMap.id, true),
-  });
+  // Another tab may have deleted the apartment before we acquired the lock.
+  history.replaceState(null, "", location.pathname);
+  navigateToPicker(false);
 }
 
 function navigateToPicker(pushUrl = true): void {
@@ -114,9 +131,9 @@ function navigateToPicker(pushUrl = true): void {
   document.title = "Apartments · Furnis Simulator";
   if (pushUrl) history.pushState(null, "", location.pathname);
   renderPicker(apartments, {
-    onCreateMap: () => void openMapEditor(null, true),
-    onEditMap: (id) => void openMapEditor(id, true),
-    onOpenCustomMap: (id) => void openCustomViewer(id, true),
+    onCreateMap: () => void openCustomView(null, "editor"),
+    onEditMap: (id) => void openCustomView(id, "editor"),
+    onOpenCustomMap: (id) => void openCustomView(id, "viewer"),
   });
 }
 
@@ -131,18 +148,41 @@ function routeFromLocation(): void {
 
   const editorParam = params.get("editor");
   if (editorParam !== null) {
-    void openMapEditor(editorParam === "new" || !editorParam ? null : editorParam, false);
+    void openCustomView(editorParam === "new" || !editorParam ? null : editorParam, "editor", false);
     return;
   }
 
   const customParam = params.get("custom");
   if (customParam) {
-    void openCustomViewer(customParam, false);
+    void openCustomView(customParam, "viewer", false);
     return;
   }
 
   navigateToPicker(false);
 }
 
-window.addEventListener("popstate", routeFromLocation);
+let flushingHistory: MountedView | null = null;
+window.addEventListener("popstate", async () => {
+  // Back and Forward already changed the URL. Flush once, then route to the latest location.
+  const view = activeView;
+  if (view) {
+    if (flushingHistory === view) return;
+    flushingHistory = view;
+    let saved = false;
+    try {
+      saved = await view.flush();
+    } catch (error) {
+      console.error("Could not save before navigating", error);
+    } finally {
+      if (flushingHistory === view) flushingHistory = null;
+    }
+    // An in-app navigation that finished first has already pushed its own destination URL.
+    if (view !== activeView) return;
+    if (!saved) {
+      history.pushState(null, "", view.url);
+      return;
+    }
+  }
+  routeFromLocation();
+});
 routeFromLocation();

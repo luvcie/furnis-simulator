@@ -1,3 +1,5 @@
+import { constrainToSurface, fitsSurface, furnitureSurface } from "./belongings.ts";
+
 export type FloorMaterial = "oak" | "tile" | "concrete" | "carpet";
 export type OpeningKind = "door" | "window";
 
@@ -32,7 +34,30 @@ export interface MapRoom {
   points: [number, number][];
 }
 
+export const MAX_BELONGINGS_PER_PIECE = 250;
+export const belongingKinds = ["box", "book", "mug", "laptop", "keyboard", "bottle", "plant", "phone"] as const;
+
+export interface Belonging {
+  id: string;
+  label: string;
+  kind: (typeof belongingKinds)[number];
+  location: "top" | "inside";
+  /** Center on the furniture surface, in meters. Rotation around Y in radians. */
+  x: number;
+  z: number;
+  angle: number;
+  width: number;
+  depth: number;
+  height: number;
+  color: string;
+  photoIds?: string[];
+  modelId?: string;
+}
+
 export interface MapFurnitureItem {
+  belongings?: Belonging[];
+  photoIds?: string[];
+  modelId?: string;
   id: string;
   kind: string;
   label?: string;
@@ -42,7 +67,7 @@ export interface MapFurnitureItem {
   angle: number;
   scale?: number;
   color?: string;
-  /** Optional custom proxy dimensions (meters) when kind === "custom". */
+  /** Optional custom proxy dimensions (meters) for measured desks and custom pieces. */
   width?: number;
   depth?: number;
   height?: number;
@@ -187,6 +212,7 @@ export function normalizeApartmentMap(raw: unknown): ApartmentMap | null {
   }
 
   const furniture: MapFurnitureItem[] = [];
+  const furnitureIds = new Set<string>();
   if (Array.isArray(input.furniture)) {
     for (const entry of input.furniture) {
       if (!entry || typeof entry !== "object") continue;
@@ -195,8 +221,12 @@ export function normalizeApartmentMap(raw: unknown): ApartmentMap | null {
       const z = Number(f.z);
       const angle = Number(f.angle ?? 0);
       if (typeof f.kind !== "string" || !Number.isFinite(x) || !Number.isFinite(z)) continue;
-      furniture.push({
-        id: typeof f.id === "string" && f.id ? f.id : createId("item"),
+      const id = typeof f.id === "string" && f.id && !furnitureIds.has(f.id) ? f.id : createId("item");
+      furnitureIds.add(id);
+      const piece: MapFurnitureItem = {
+        id,
+        photoIds: normalizePhotoIds(f.photoIds),
+        modelId: (f.kind === "desk" || f.kind === "custom") && isAssetId(f.modelId) ? f.modelId : undefined,
         kind: f.kind,
         label: typeof f.label === "string" ? f.label : undefined,
         x,
@@ -205,10 +235,12 @@ export function normalizeApartmentMap(raw: unknown): ApartmentMap | null {
         angle: Number.isFinite(angle) ? angle : 0,
         scale: clampNumber(f.scale, 0.35, 2.5, 1),
         color: typeof f.color === "string" ? f.color : undefined,
-        width: Number.isFinite(Number(f.width)) ? Number(f.width) : undefined,
-        depth: Number.isFinite(Number(f.depth)) ? Number(f.depth) : undefined,
-        height: Number.isFinite(Number(f.height)) ? Number(f.height) : undefined,
-      });
+        width: dimension(f.width),
+        depth: dimension(f.depth),
+        height: dimension(f.height),
+      };
+      if (Array.isArray(f.belongings)) piece.belongings = normalizeBelongings(f.belongings, piece);
+      furniture.push(piece);
     }
   }
 
@@ -232,4 +264,51 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function dimension(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function isAssetId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+}
+
+function normalizePhotoIds(raw: unknown) {
+  if (!Array.isArray(raw)) return undefined;
+  return [...new Set(raw.filter(isAssetId))];
+}
+
+function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belonging[] {
+  const { width, depth, round, supportsTop } = furnitureSurface(piece);
+  const ids = new Set<string>();
+  const items: Belonging[] = [];
+  for (const entry of entries) {
+    if (items.length >= MAX_BELONGINGS_PER_PIECE) break;
+    if (!entry || typeof entry !== "object") continue;
+    const raw = entry as Partial<Belonging>;
+    const id = typeof raw.id === "string" && raw.id && !ids.has(raw.id) ? raw.id : createId("object");
+    ids.add(id);
+    const item: Belonging = {
+      id,
+      label: typeof raw.label === "string" && raw.label.trim() ? raw.label.trim().slice(0, 120) : "Item",
+      kind: raw.kind && belongingKinds.includes(raw.kind) ? raw.kind : "box",
+      color: typeof raw.color === "string" && /^#[a-f0-9]{6}$/i.test(raw.color) ? raw.color : "#a08e77",
+      location: !supportsTop || raw.location === "inside" ? "inside" : "top",
+      width: clampNumber(raw.width, 0.001, 10, 0.1),
+      depth: clampNumber(raw.depth, 0.001, 10, 0.1),
+      height: clampNumber(raw.height, 0.001, 10, 0.1),
+      x: clampNumber(raw.x, -100, 100, 0),
+      z: clampNumber(raw.z, -100, 100, 0),
+      angle: typeof raw.angle === "number" && Number.isFinite(raw.angle) ? raw.angle : 0,
+      photoIds: normalizePhotoIds(raw.photoIds),
+      modelId: isAssetId(raw.modelId) ? raw.modelId : undefined,
+    };
+    if (item.location === "top") {
+      constrainToSurface(item, width, depth, round);
+      if (!fitsSurface(item, width, depth, round)) item.location = "inside";
+    }
+    items.push(item);
+  }
+  return items;
 }

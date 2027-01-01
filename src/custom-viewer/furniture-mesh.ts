@@ -11,7 +11,10 @@ import {
 } from "three";
 import { furnitureCatalog } from "../design/catalog.ts";
 import { finishPalettes } from "../design/finishes.ts";
+import { furnitureSurface } from "../maps/belongings.ts";
 import type { MapFurnitureItem } from "../maps/schema.ts";
+import type { ApartmentModels } from "./detailed-models.ts";
+import { addBelongings } from "./belonging-mesh.ts";
 
 export interface BuiltFurniture {
   group: Group;
@@ -22,15 +25,18 @@ export interface BuiltFurniture {
 }
 
 /** Build a clean, lightweight procedural 3D mesh for any catalog item or custom-dimension piece. */
-export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: string): BuiltFurniture {
+export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: string, models?: ApartmentModels): BuiltFurniture {
   const palette = finishPalettes[paletteId] ?? finishPalettes.pearl;
   const catalogDef = furnitureCatalog[item.kind];
 
   const scale = item.scale ?? 1;
-  const w = (item.width ?? catalogDef?.w ?? 1.2) * scale;
-  const d = (item.depth ?? catalogDef?.d ?? 0.8) * scale;
-  const form = item.kind === "custom" ? "custom" : catalogDef?.form ?? "custom";
-  const h = (item.height ?? defaultHeightForForm(form)) * scale;
+  const surface = furnitureSurface(item);
+  const measuredDesk = item.kind === "desk";
+  const w = (item.width ?? catalogDef?.w ?? (measuredDesk ? 1.4 : 1.2)) * scale;
+  const d = (item.depth ?? catalogDef?.d ?? (measuredDesk ? 0.7 : 0.8)) * scale;
+  const form = measuredDesk ? "desk" : catalogDef?.form ?? "custom";
+  const h = (item.height ?? (measuredDesk ? 0.75 : defaultHeightForForm(form))) * scale;
+  let surfaceY = h;
 
   const group = new Group();
   group.position.set(item.x, item.y ?? 0, item.z);
@@ -97,10 +103,15 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     return mesh;
   }
 
-  if (form === "sofa") {
+  // Only measured desks and custom pieces accept GLBs. Both use the measured height as their top.
+  const model = item.modelId && models?.instantiate(item, { width: w, depth: d, height: h }, item.id);
+  if (model) {
+    group.add(model);
+  } else if (form === "sofa") {
     const legH = 0.12;
     const seatH = 0.3;
     const armW = 0.16;
+    surfaceY = legH + seatH;
     // Legs
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
@@ -119,6 +130,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     box(ivoryMat, 0.36, 0.32, 0.14, w * 0.3, legH + seatH + 0.16, -d * 0.22).rotation.z = -0.12;
   } else if (form === "armchair") {
     const legH = 0.16;
+    surfaceY = legH + 0.22;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         cyl(brassMat, 0.015, 0.012, legH, sx * (w * 0.38), legH * 0.5, sz * (d * 0.38), 10);
@@ -129,6 +141,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     box(woodMat, 0.06, 0.24, d * 0.78, -w * 0.44, legH + 0.24, 0);
     box(woodMat, 0.06, 0.24, d * 0.78, w * 0.44, legH + 0.24, 0);
   } else if (form === "coffee") {
+    surfaceY = item.kind === "drum" ? 0.4 : 0.405;
     if (item.kind === "drum") {
       cyl(brassMat, w * 0.48, w * 0.48, 0.36, 0, 0.18, 0, 32);
       cyl(stoneMat, w * 0.5, w * 0.5, 0.04, 0, 0.38, 0, 32);
@@ -141,6 +154,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
       }
     }
   } else if (form === "bed") {
+    surfaceY = 0.53;
     // Frame + mattress + headboard + pillows + duvet
     box(woodMat, w, 0.24, d, 0, 0.14, 0);
     box(ivoryMat, w - 0.06, 0.24, d - 0.08, 0, 0.36, 0.02);
@@ -150,12 +164,13 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     box(ivoryMat, w * 0.38, 0.16, 0.42, w * 0.24, 0.54, -d * 0.32);
   } else if (form === "dining") {
     const tableH = 0.75;
-    if (item.kind === "tulip" || item.kind === "bistro") {
-      const r = Math.min(w, d) * 0.46;
+    surfaceY = tableH + (surface.round ? 0.02 : 0.0225);
+    if (surface.round) {
+      const r = surface.width / 2;
       cyl(stoneMat, r, r, 0.04, 0, tableH, 0, 32);
       cyl(ivoryMat, 0.07, 0.24, tableH - 0.02, 0, (tableH - 0.02) * 0.5, 0, 20);
     } else {
-      box(woodMat, w * 0.72, 0.045, d * 0.88, 0, tableH, 0);
+      box(woodMat, surface.width, 0.045, surface.depth, 0, tableH, 0);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           box(woodMat, 0.055, tableH - 0.02, 0.055, sx * (w * 0.3), (tableH - 0.02) * 0.5, sz * (d * 0.36));
@@ -174,21 +189,26 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
       }
     }
   } else if (form === "desk") {
-    const deskH = 0.75;
-    box(woodMat, w, 0.045, 0.6, 0, deskH, -d * 0.18);
+    surfaceY = measuredDesk ? h : 0.7725;
+    const thickness = Math.min(0.045, surfaceY * 0.2, w * 0.1, surface.depth * 0.1);
+    const legs = surfaceY - thickness;
+    const deskMaterial = item.color ? mainMat : woodMat;
+    box(deskMaterial, w, thickness, surface.depth, 0, legs + thickness / 2, surface.offsetZ);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        box(woodMat, 0.045, deskH - 0.02, 0.045, sx * (w * 0.45), (deskH - 0.02) * 0.5, -d * 0.18 + sz * 0.24);
+        box(deskMaterial, thickness, legs, thickness, sx * w * 0.45, legs / 2, surface.offsetZ + sz * surface.depth * 0.4);
       }
     }
-    // Desk chair
-    box(mainMat, 0.46, 0.06, 0.46, 0, 0.46, d * 0.24);
-    box(mainMat, 0.46, 0.38, 0.06, 0, 0.66, d * 0.44);
-    cyl(brassMat, 0.025, 0.025, 0.44, 0, 0.22, d * 0.24, 12);
-    cyl(brassMat, 0.24, 0.24, 0.025, 0, 0.015, d * 0.24, 16);
+    if (!measuredDesk) {
+      box(mainMat, 0.46, 0.06, 0.46, 0, 0.46, d * 0.24);
+      box(mainMat, 0.46, 0.38, 0.06, 0, 0.66, d * 0.44);
+      cyl(brassMat, 0.025, 0.025, 0.44, 0, 0.22, d * 0.24, 12);
+      cyl(brassMat, 0.24, 0.24, 0.025, 0, 0.015, d * 0.24, 16);
+    }
   } else if (form === "cabinet") {
     const legH = 0.14;
     const bodyH = Math.max(0.4, h - legH);
+    surfaceY = legH + bodyH;
     box(woodMat, w, bodyH, d, 0, legH + bodyH * 0.5, 0);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
@@ -196,9 +216,11 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
       }
     }
   } else if (form === "side") {
+    surfaceY = 0.5625;
     box(woodMat, w, 0.52, d, 0, 0.28, 0);
     box(stoneMat, w + 0.01, 0.025, d + 0.01, 0, 0.55, 0);
   } else if (form === "rug") {
+    surfaceY = 0.012;
     box(mainMat, w, 0.012, d, 0, 0.006, 0);
   } else if (form === "lighting") {
     cyl(brassMat, 0.14, 0.15, 0.025, 0, 0.013, 0, 20);
@@ -231,6 +253,10 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     box(mainMat, w, h, d, 0, h * 0.5, 0);
   }
 
+  const disposeBelongings = item.belongings?.length
+    ? addBelongings(group, item.belongings, surfaceY, surface.offsetZ, models)
+    : undefined;
+
   // Subtle ground contact shadow
   if (form !== "rug") {
     const shadowGeo = new PlaneGeometry(w + 0.12, d + 0.12);
@@ -254,6 +280,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     depth: d,
     height: h,
     dispose() {
+      disposeBelongings?.();
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
     },

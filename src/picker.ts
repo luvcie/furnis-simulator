@@ -2,7 +2,7 @@ import type { ApartmentListing } from "./apartments/types.ts";
 import { totalFloorArea } from "./maps/geometry.ts";
 import { renderMapPreviewDataUrl } from "./maps/preview.ts";
 import type { ApartmentMap } from "./maps/schema.ts";
-import { deleteCustomMap, importCustomMapJson, listCustomMaps, saveCustomMap } from "./maps/storage.ts";
+import { deleteCustomMap, listCustomMaps, saveCustomMap } from "./maps/storage.ts";
 import { formatArea, readUnitSystem } from "./maps/units.ts";
 import {
   graphicsPresets,
@@ -10,6 +10,13 @@ import {
   readGraphicsPreset,
   saveGraphicsPreset,
 } from "./viewer/graphics-settings.ts";
+
+async function removeAttachments(mapId: string) {
+  const [{ prunePhotos }, { pruneModels }] = await Promise.all([
+    import("./photos/storage.ts"), import("./models/storage.ts"),
+  ]);
+  await Promise.all([prunePhotos(mapId, []), pruneModels(mapId, [])]);
+}
 
 export interface PickerCallbacks {
   onCreateMap: () => void;
@@ -71,10 +78,23 @@ export function renderPicker(
       const file = fileInput.files?.[0];
       fileInput.value = "";
       if (!file) return;
-      const imported = importCustomMapJson(await file.text());
-      if (!imported) return;
-      const saved = saveCustomMap(imported);
-      callbacks.onEditMap(saved.id);
+      try {
+        const { importApartmentFile } = await import("./photos/backup.ts");
+        const imported = await importApartmentFile(file);
+        try {
+          await saveCustomMap(imported);
+        } catch {
+          try {
+            await removeAttachments(imported.id);
+          } catch {
+            throw new Error("Could not save this apartment or remove all imported attachments. Check your browser storage.");
+          }
+          throw new Error("Could not save this apartment. Check your browser storage.");
+        }
+        callbacks.onEditMap(imported.id);
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "Could not import apartment.");
+      }
     };
   }
 
@@ -134,9 +154,28 @@ export function renderPicker(
       btn.onclick = () => callbacks.onEditMap(btn.dataset.editCustom!);
     });
     options!.querySelectorAll<HTMLButtonElement>("[data-delete-custom]").forEach((btn) => {
-      btn.onclick = () => {
-        deleteCustomMap(btn.dataset.deleteCustom!);
-        renderApartmentList();
+      btn.onclick = async () => {
+        const id = btn.dataset.deleteCustom!;
+        if (!confirm("Delete this apartment, its inventory and all local photos and models? This cannot be undone.")) return;
+        async function remove() {
+          await deleteCustomMap(id);
+          renderApartmentList();
+          await removeAttachments(id)
+            .catch(() => alert("The plan was deleted, but the browser could not remove all local attachments."));
+        }
+        try {
+          if (!navigator.locks) {
+            if (!confirm("This browser cannot check other tabs. Confirm you have closed this apartment in every other tab before deleting its files.")) return;
+            return await remove();
+          }
+          const { attachmentLockName } = await import("./maps/attachment-session.ts");
+          await navigator.locks.request(attachmentLockName(id), { ifAvailable: true }, lock => {
+            if (lock) return remove();
+            alert("Close the apartment in other tabs before deleting it.");
+          });
+        } catch {
+          alert("Could not delete the apartment. Check your browser storage.");
+        }
       };
     });
   }

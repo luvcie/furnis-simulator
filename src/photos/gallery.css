@@ -1,0 +1,92 @@
+.photo-gallery,
+.photo-gallery fieldset {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.photo-gallery h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--green);
+}
+.photo-gallery p {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.photo-drop {
+  padding: 12px 6px;
+  border: 1px dashed #9baa9d;
+  border-radius: 9px;
+  background: #f7f9f6;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+.photo-drop:hover,
+.photo-drop.is-over {
+  background: #e6f1e8;
+  border-color: var(--green);
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+}
+.photo-grid:empty {
+  display: none;
+}
+.photo-grid > div {
+  position: relative;
+}
+.photo-open {
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--wash);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 11px;
+  cursor: zoom-in;
+}
+.photo-open img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-gallery .photo-close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  border-radius: 50%;
+  font-size: 17px;
+  width: 24px;
+  height: 24px;
+}
+.photo-gallery dialog {
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.photo-gallery dialog::backdrop {
+  background: #101b16b8;
+}
+.photo-gallery dialog img {
+  display: block;
+  max-width: 90vw;
+  max-height: 85dvh;
+  cursor: zoom-out;
+}
+.photo-gallery dialog .photo-close {
+  width: 34px;
+  height: 34px;
+  top: 10px;
+  right: 10px;
+  font-size: 22px;
+}

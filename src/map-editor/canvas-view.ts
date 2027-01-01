@@ -1,4 +1,8 @@
+import { hitFurniture } from "./furniture.ts";
+import { furnitureCatalog } from "../design/catalog.ts";
+import { furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import {
+  isPointInPolygon,
   polygonArea,
   roomLabelPoint,
   wallAngle,
@@ -35,6 +39,7 @@ export interface WallLabelHit {
 
 export interface EditorOverlayState {
   unit: UnitSystem;
+  selectedFurnitureId: string | null;
   selectedWallId: string | null;
   selectedOpeningId: string | null;
   selectedRoomId: string | null;
@@ -108,7 +113,9 @@ export function drawBlueprintCanvas(
   ctx.fillRect(0, 0, cssW, cssH);
 
   drawGrid(ctx, vp, cssW, cssH, state.unit);
-  drawRooms(ctx, map, vp, cssW, cssH, state);
+  drawRoomFloors(ctx, map, vp, cssW, cssH, state);
+  drawFurniture(ctx, map, vp, cssW, cssH, state.selectedFurnitureId);
+  drawRoomLabels(ctx, map, vp, cssW, cssH, state);
   drawSnapGuides(ctx, vp, cssW, cssH, state.snapGuides);
   const labelHits = drawWalls(ctx, map, vp, cssW, cssH, state);
   drawOpenings(ctx, map, vp, cssW, cssH, state);
@@ -223,7 +230,7 @@ function drawGrid(
   ctx.stroke();
 }
 
-function drawRooms(
+function drawRoomFloors(
   ctx: CanvasRenderingContext2D,
   map: ApartmentMap,
   vp: Viewport2D,
@@ -250,18 +257,51 @@ function drawRooms(
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
+  }
+}
 
+function drawRoomLabels(
+  ctx: CanvasRenderingContext2D,
+  map: ApartmentMap,
+  vp: Viewport2D,
+  cssW: number,
+  cssH: number,
+  state: EditorOverlayState,
+) {
+  for (const room of map.rooms) {
+    if (room.points.length < 3) continue;
+    const isSelected = room.id === state.selectedRoomId;
     const labelPt = roomLabelPoint(room.points);
-    const sp = worldToScreen(vp, cssW, cssH, labelPt.x, labelPt.z);
     const areaText = formatArea(polygonArea(room.points), state.unit);
+    const areaFont = "500 11px system-ui, -apple-system, sans-serif";
+    ctx.font = areaFont;
+    const areaWidth = ctx.measureText(areaText).width;
+    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    const halfW = (Math.max(areaWidth, ctx.measureText(room.name).width) / 2 + 2) / vp.scale;
+    // Include both baselines at -7 and +9 pixels and a little clearance.
+    const halfD = 17 / vp.scale;
+    const candidates = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
+      .map(step => labelPt.z + step * 44 / vp.scale)
+      .filter(z => isPointInPolygon(labelPt.x, z, room.points) &&
+        [-halfW, halfW].every(dx => [-halfD, halfD].every(dz =>
+          isPointInPolygon(labelPt.x + dx, z + dz, room.points))));
+    const clearZ = candidates.find(z => !hitFurniture(map.furniture, labelPt.x, z, halfW, halfD));
+    // Keep the center free for the furniture name if the whole room is occupied.
+    const z = clearZ ?? candidates.find(z => z !== labelPt.z) ?? labelPt.z;
+    const sp = worldToScreen(vp, cssW, cssH, labelPt.x, z);
 
+    if (clearZ === undefined) {
+      // Keep both lines legible over furniture when the room has no clear spot.
+      ctx.fillStyle = "#f6f4ee";
+      const w = halfW * vp.scale + 3;
+      ctx.fillRect(sp.sx - w, sp.sy - 16, 2 * w, 33);
+    }
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = isSelected ? "#17513d" : "#2f3a34";
     ctx.fillText(room.name, sp.sx, sp.sy - 7);
 
-    ctx.font = "500 11px system-ui, -apple-system, sans-serif";
+    ctx.font = areaFont;
     ctx.fillStyle = "#5c6960";
     ctx.fillText(areaText, sp.sx, sp.sy + 9);
   }
@@ -594,4 +634,57 @@ function hexWithAlpha(hex: string, alpha: number): string {
   const g = Number.parseInt(clean.slice(2, 4), 16);
   const b = Number.parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function drawFurniture(
+  ctx: CanvasRenderingContext2D,
+  map: ApartmentMap,
+  vp: Viewport2D,
+  cssW: number,
+  cssH: number,
+  selectedId: string | null,
+) {
+  // Rugs sit underneath other pieces regardless of when they were placed.
+  for (const rugs of [true, false]) {
+    for (const piece of map.furniture) {
+      if (!!furnitureCatalog[piece.kind]?.flat !== rugs) continue;
+      const { width, depth, offsetZ, round } = furnitureSurface(piece);
+      const { sx, sy } = worldToScreen(vp, cssW, cssH, piece.x, piece.z);
+      const w = width * vp.scale, d = depth * vp.scale;
+      const selected = piece.id === selectedId;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(-piece.angle);
+      ctx.translate(0, offsetZ * vp.scale);
+      ctx.beginPath();
+      if (round) ctx.arc(0, 0, w / 2, 0, Math.PI * 2);
+      else ctx.roundRect(-w / 2, -d / 2, w, d, 3);
+      ctx.fillStyle = selected ? "#cde1d6" : rugs ? "#99827418" : "#fcf8eece";
+      ctx.fill();
+      ctx.lineWidth = selected ? 2 : 1;
+      ctx.strokeStyle = selected ? "#17513d" : "#968d78";
+      if (rugs) ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      if (!rugs && w >= 48 && d >= 16 && !piece.belongings?.some(entry => entry.location === "top")) {
+        ctx.fillStyle = "#495c51";
+        ctx.font = "500 11px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (Math.cos(piece.angle) < 0) ctx.rotate(Math.PI);
+        ctx.fillText(furnitureLabel(piece), 0, 0, w - 8);
+      } else {
+        for (const entry of piece.belongings ?? []) {
+          if (entry.location !== "top") continue;
+          ctx.save();
+          ctx.translate(entry.x * vp.scale, entry.z * vp.scale);
+          ctx.rotate(-entry.angle);
+          ctx.fillStyle = entry.color;
+          const ew = entry.width * vp.scale, ed = entry.depth * vp.scale;
+          ctx.fillRect(-ew / 2, -ed / 2, ew, ed);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+  }
 }
