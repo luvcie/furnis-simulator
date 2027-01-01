@@ -23,6 +23,7 @@ export function disposeTemplate(template: Group) {
   }
 }
 
+/** Both saveModel and ApartmentModels.load validate the bytes before parsing, so the viewer can check its budget first. */
 export async function parseTemplate(bytes: ArrayBuffer) {
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   const manager = new LoadingManager();

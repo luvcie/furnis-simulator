@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Box3, Color, InstancedMesh, Vector3 } from "three";
+import { Box3, Color, Frustum, InstancedMesh, OrthographicCamera, Raycaster, Vector3 } from "three";
 import { presets } from "../inventory/presets.ts";
 import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
 import { buildCustomFurnitureMesh } from "./furniture-mesh.ts";
@@ -66,5 +66,19 @@ test("desk and object rotations compose around the offset tabletop without scali
   const color = new Color();
   batches[0].getColorAt(0, color);
   expect(color.getHexString()).toBe(box.color.slice(1));
+  dispose();
+});
+
+test("a distant instance stays visible and pickable with the desk origin outside the frustum", () => {
+  const { batches: [batch], group, dispose } = build({ ...desk, width: 10 }, [{ ...belonging("box"), x: 4 }]);
+  group.updateMatrixWorld();
+  const camera = new OrthographicCamera(-0.4, 0.4, 0.4, -0.4, 0.1, 5);
+  camera.position.set(4, 0.8, 2);
+  camera.updateMatrixWorld();
+  const frustum = new Frustum().setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse));
+  expect(frustum.containsPoint(new Vector3())).toBeFalse();
+  expect(frustum.intersectsObject(batch)).toBeTrue();
+  const ray = new Raycaster(new Vector3(4, 2, 0), new Vector3(0, -1, 0));
+  expect(ray.intersectObject(batch).length).toBeGreaterThan(0);
   dispose();
 });

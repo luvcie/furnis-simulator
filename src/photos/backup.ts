@@ -126,6 +126,7 @@ export async function importApartmentFile(file: File, targetId?: string): Promis
       const key = entry.modelId!;
       let id = models.get(key);
       if (!id) {
+        // saveModel validates the GLB and its transformed bounds before writing to IndexedDB.
         id = await saveModel(map.id, decodeAttachment(raw.embeddedModels?.[key], "model"));
         models.set(key, id);
       }

@@ -83,7 +83,7 @@ test("the full room label avoids narrow pieces above its center and rotated and 
   expect(hitFurniture([edge], 0, 0, 0.5, 0.16)).toBe(edge);
   const turned = { ...edge, x: 0.6, z: 0, depth: 0.3, angle: Math.PI / 2 };
   expect(hitFurniture([turned], 0, 0, 0.5, 0.16)).toBe(turned);
-  const table = createFurniture("drum", 0.9, 0.2);
+  const table = { ...createFurniture("drum", 0.9, 0.2), angle: Math.PI / 2 };
   expect(hitFurniture([table], 0, 0, 0.5, 0.16)).toBe(table);
   expect(hitFurniture([table], 0, 0, 0.3, 0.16)).toBeUndefined();
 });

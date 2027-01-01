@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { agentSnapshot } from "../inventory/suggestions.ts";
+import { tetrahedronGlb } from "../models/glb-fixture.ts";
 import { createStarterOneBedroom } from "../maps/storage.ts";
 import { exportApartmentFile, importApartmentFile } from "./backup.ts";
 
@@ -71,4 +72,19 @@ test("a single furniture reference cannot replace an apartment", async () => {
   const map = furnishedMap();
   const file = await exportApartmentFile(agentSnapshot(map.id, map.furniture[0]));
   await expect(importApartmentFile(new File([file], "furnis-reference.json"), map.id)).rejects.toThrow("photo reference");
+});
+
+test("backup imports validate GLB contents before storing furniture and belonging models", async () => {
+  const map = furnishedMap();
+  map.furniture[0].kind = "desk";
+  const external = tetrahedronGlb(doc => Object.assign(doc, { images: [{ uri: "remote.png" }] }));
+  for (const target of [map.furniture[0], map.furniture[0].belongings![0]]) {
+    target.modelId = id;
+    for (const bytes of [external.slice(0, 8), external]) {
+      const url = "data:model/gltf-binary;base64," + btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      const json = JSON.stringify({ ...map, embeddedModels: { [id]: url } });
+      await expect(importApartmentFile(new File([json], "invalid.json"))).rejects.toThrow(bytes === external ? /embedded/ : /GLB/);
+    }
+    delete target.modelId;
+  }
 });

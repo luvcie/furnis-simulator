@@ -17,6 +17,7 @@ export function hitFurniture(items: MapFurnitureItem[], x: number, z: number, ha
     const item = items[i];
     const { width, depth, offsetZ, round } = furnitureSurface(item);
     const cos = Math.cos(item.angle), sin = Math.sin(item.angle);
+    // Translate to the surface center, keeping the label and its half-extents in world axes.
     const dx = x - item.x - offsetZ * sin, dz = z - item.z - offsetZ * cos;
     if (round) {
       const gapX = Math.max(0, Math.abs(dx) - halfW), gapZ = Math.max(0, Math.abs(dz) - halfD);
