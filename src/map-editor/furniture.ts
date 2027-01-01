@@ -55,7 +55,7 @@ export function renderFurnitureList(
     ${placing ? `<label class="me-field"><span>Place on plan</span><select id="me-piece-kind"></select></label>
       <p class="me-hint">Click the plan to place it. You can then add photos and belongings.</p>`
       : '<button type="button" class="me-btn" id="me-add-piece">+ Add furniture</button>'}
-    ${count ? '<button type="button" class="me-btn" id="me-clutter">Review clutter</button>' : ""}
+    ${count || items.some(piece => piece.compartments?.length) ? '<button type="button" class="me-btn" id="me-clutter">Search & review clutter</button>' : ""}
     <div class="me-room-list"></div>`;
   const select = root.querySelector("select");
   if (select) {

@@ -37,11 +37,23 @@ export interface MapRoom {
 export const MAX_BELONGINGS_PER_PIECE = 250;
 export const belongingKinds = ["box", "book", "mug", "laptop", "keyboard", "bottle", "plant", "phone"] as const;
 
+export const MAX_COMPARTMENTS = 32;
+
+export interface Compartment {
+  id: string;
+  label: string;
+  /** Measured interior dimensions in meters, independent of the furniture's visual scale. */
+  width: number;
+  depth: number;
+  height: number;
+}
+
 export interface Belonging {
   id: string;
   label: string;
   kind: (typeof belongingKinds)[number];
   location: "top" | "inside";
+  compartmentId?: string;
   /** Center on the furniture surface, in meters. Rotation around Y in radians. */
   x: number;
   z: number;
@@ -56,6 +68,7 @@ export interface Belonging {
 
 export interface MapFurnitureItem {
   belongings?: Belonging[];
+  compartments?: Compartment[];
   photoIds?: string[];
   modelId?: string;
   id: string;
@@ -239,6 +252,7 @@ export function normalizeApartmentMap(raw: unknown): ApartmentMap | null {
         depth: dimension(f.depth),
         height: dimension(f.height),
       };
+      if (Array.isArray(f.compartments)) piece.compartments = normalizeCompartments(f.compartments);
       if (Array.isArray(f.belongings)) piece.belongings = normalizeBelongings(f.belongings, piece);
       furniture.push(piece);
     }
@@ -279,6 +293,20 @@ function normalizePhotoIds(raw: unknown) {
   return [...new Set(raw.filter(isAssetId))];
 }
 
+function normalizeCompartments(entries: unknown[]) {
+  const spaces: Compartment[] = [];
+  for (const entry of entries) {
+    if (spaces.length === MAX_COMPARTMENTS) break;
+    if (!entry || typeof entry !== "object") continue;
+    const { id, label, width, depth, height } = entry as Compartment;
+    if (typeof id !== "string" || !id.trim() || id.length > 120 || spaces.some(space => space.id === id) ||
+        typeof label !== "string" || !label.trim() ||
+        ![width, depth, height].every(n => Number.isFinite(n) && n >= 0.001 && n <= 10)) continue;
+    spaces.push({ id, label: label.trim().slice(0, 80), width, depth, height });
+  }
+  return spaces;
+}
+
 function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belonging[] {
   const { width, depth, round, supportsTop } = furnitureSurface(piece);
   const ids = new Set<string>();
@@ -304,6 +332,9 @@ function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belon
       photoIds: normalizePhotoIds(raw.photoIds),
       modelId: isAssetId(raw.modelId) ? raw.modelId : undefined,
     };
+    if (item.location === "inside" && piece.compartments?.some(space => space.id === raw.compartmentId)) {
+      item.compartmentId = raw.compartmentId;
+    }
     if (item.location === "top") {
       constrainToSurface(item, width, depth, round);
       if (!fitsSurface(item, width, depth, round)) item.location = "inside";

@@ -1,3 +1,4 @@
+import { storageUsage } from "./compartments.ts";
 import { fitsSurface, furnitureSurface, halfExtents, surfaceCoverage } from "../maps/belongings.ts";
 import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
 
@@ -78,14 +79,21 @@ export function clearFront(piece: MapFurnitureItem) {
 }
 
 export type LayoutMove = { id: string; reason: string } & (
-  { location: "inside" } | { location: "top"; x: number; z: number; angle: number }
+  { location: "inside"; compartmentId?: string } | { location: "top"; x: number; z: number; angle: number }
 );
 
 // The agent sees a snapshot. Refuse to apply its plan to a different or subsequently edited surface.
 export function layoutBase(piece: MapFurnitureItem) {
   const { width, depth, round, supportsTop } = furnitureSurface(piece);
-  return JSON.stringify([piece.kind, width, depth, round, supportsTop, (piece.belongings ?? []).map(item =>
-    [item.id, item.label, item.kind, item.width, item.depth, item.height, item.location, item.x, item.z, item.angle])]);
+  const items = (piece.belongings ?? []).map(item =>
+    [item.id, item.label, item.kind, item.width, item.depth, item.height, item.location, item.x, item.z, item.angle]);
+  const base: unknown[] = [piece.kind, width, depth, round, supportsTop, items];
+  // Preserve existing proposal files for pieces without named storage.
+  if (piece.compartments?.length) {
+    base.push(piece.compartments.map(s => [s.id, s.label, s.width, s.depth, s.height]),
+      piece.belongings?.map(item => item.compartmentId));
+  }
+  return JSON.stringify(base);
 }
 
 export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureItem) {
@@ -99,13 +107,20 @@ export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureIte
   const items = (piece.belongings ?? []).map(item => ({ ...item }));
   const byId = new Map(items.map(item => [item.id, item]));
   const reasons = new Map<string, string>();
+  const destinations = new Set<string>();
   for (const move of data.moves) {
     const item = byId.get(move?.id);
     if (!item || reasons.has(item.id)) throw new Error("Unknown or repeated item in layout.");
     if (typeof move.reason !== "string" || !move.reason.trim() || move.reason.length > 300) throw new Error("Each move needs a short reason.");
     reasons.set(item.id, move.reason.trim());
+    delete item.compartmentId;
     if (move.location === "inside") {
       item.location = "inside";
+      if (move.compartmentId !== undefined) {
+        if (!piece.compartments?.some(space => space.id === move.compartmentId)) throw new Error("Unknown storage space.");
+        item.compartmentId = move.compartmentId;
+        destinations.add(move.compartmentId);
+      }
     } else if (move.location === "top" && supportsTop && [move.x, move.z, move.angle].every(Number.isFinite) &&
         Math.abs(move.angle) <= Math.PI * 2) {
       item.location = "top";
@@ -116,6 +131,12 @@ export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureIte
     } else {
       throw new Error("Invalid location, coordinates or rotation.");
     }
+  }
+  // Check final contents, allowing two items to swap full drawers in a single proposal.
+  for (const space of storageUsage(piece, items)) {
+    if (!destinations.has(space.id)) continue;
+    if (space.oversized) throw new Error(`An item is too large for ${space.label}.`);
+    if (space.overCapacity) throw new Error(`${space.label} would be over capacity.`);
   }
   if (countOverlaps(items.filter(item => item.location === "top"))) throw new Error("The proposed layout still has overlapping items.");
   return { items, reasons };

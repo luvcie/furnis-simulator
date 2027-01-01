@@ -21,6 +21,7 @@ test("stdio tools expose only linked photos and create separate, validated revie
     id: "my-apartment", walls: [],
     furniture: [{
       id: "desk", kind: "desk", width: 1.65, x: 0, z: 0, photoIds: [oversized],
+      compartments: [{ id: "drawer", label: "Drawer", width: 0.4, depth: 0.3, height: 0.15 }],
       belongings: [{ id: "mug", label: "My mug", kind: "mug", photoIds: [photoId] }],
     }],
     embeddedPhotos: { [photoId]: jpegPrefix + jpeg, [unlinked]: jpegPrefix + jpeg, [oversized]: jpegPrefix + large.toString("base64") },
@@ -48,6 +49,7 @@ test("stdio tools expose only linked photos and create separate, validated revie
     const list = await call("list_furniture", {});
     const [desk] = JSON.parse(list.content[0].text);
     expect(desk.surface.width).toBe(1.65);
+    expect(desk.compartments[0].freeLiters).toBeCloseTo(18);
     expect(desk.belongings[0].photoIds).toEqual([photoId]);
     expect(list.content[0].text).not.toContain(jpeg);
     expect((await call("read_photo", { photoId })).content[0]).toEqual({ type: "image", data: jpeg, mimeType: "image/jpeg" });
@@ -83,6 +85,12 @@ test("stdio tools expose only linked photos and create separate, validated revie
     const preview = reviewLayout(JSON.parse(await readFile(layout, "utf8")), "my-apartment", piece);
     expect(preview.items[0].x).toBe(0.3);
     expect(preview.reasons.get("mug")).toBe(move.reason);
+    const store = { id: "mug", location: "inside", compartmentId: "drawer", reason: "Store the spare mug." };
+    expect((await suggest([{ ...store, compartmentId: "missing" }])).isError).toBeTrue();
+    expect((await suggest([store])).isError).toBeFalsy();
+    const stored = (await readdir(folder)).find(name => name.endsWith(".layout.json") && name !== layouts[0])!;
+    const reviewed = reviewLayout(JSON.parse(await readFile(join(folder, stored), "utf8")), "my-apartment", piece);
+    expect(reviewed.items[0].compartmentId).toBe("drawer");
     expect(await readFile(file, "utf8")).toBe(snapshot);
   } finally {
     child.kill();

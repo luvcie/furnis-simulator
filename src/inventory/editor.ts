@@ -1,4 +1,6 @@
 import { mountModel } from "../models/attachment.ts";
+import { locationLabel, storageUsage } from "./compartments.ts";
+import { mountStorage } from "./storage-editor.ts";
 import { openOrganizer, positionFootprint } from "./organizer.ts";
 import { openPhotoAssistant } from "./photo-assistant.ts";
 import { deleteModels } from "../models/storage.ts";
@@ -13,6 +15,7 @@ import "./editor.css";
 interface InventoryOptions {
   mapId: string;
   item: MapFurnitureItem;
+  initialItemId?: string;
   supportsTop: boolean;
   width: number;
   depth: number;
@@ -32,7 +35,7 @@ const icons: Record<Belonging["kind"], string> = {
   box: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5",
 };
 
-export function openInventory({ mapId, item, width, depth, round, supportsTop, units, onSave }: InventoryOptions) {
+export function openInventory({ mapId, item, initialItemId, width, depth, round, supportsTop, units, onSave }: InventoryOptions) {
   const draft = structuredClone(item);
   const items = (draft.belongings ??= []);
   const title = furnitureLabel(draft);
@@ -59,6 +62,10 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
         <p id="inv-help">Drag an item, click to place it or use the arrow keys to move it.</p>
         <h3>Add an item</h3>
         <div class="inv-presets"></div>
+        <div class="inv-storage">
+          <div class="inv-line"><h3>Drawers & shelves</h3><button class="secondary">+ Add storage</button></div>
+          <div class="inv-spaces"></div>
+        </div>
         <div id="inv-furniture-photos"></div>
         <div id="inv-furniture-model"></div>
       </section>
@@ -125,8 +132,25 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     find(".inv-stage").hidden = true;
     find("#inv-size").parentElement!.hidden = true;
     coverage.parentElement!.hidden = true;
-    field("location").disabled = true;
+    find<HTMLOptionElement>('option[value="top"]').disabled = true;
   }
+
+  const locationField = find<HTMLSelectElement>('[name="location"]');
+  const locationValue = (entry: Belonging) => entry.compartmentId ? "space:" + entry.compartmentId : entry.location;
+  const refreshStorage = mountStorage(dialog, draft, units, () => {
+    refreshLocations();
+    for (const entry of items) refreshEntry(entry);
+    if (selected) placementHint(selected);
+  });
+
+  function refreshLocations() {
+    locationField.length = 2;
+    for (const space of draft.compartments ?? []) locationField.add(new Option(space.label, "space:" + space.id));
+    if (selected) locationField.value = locationValue(selected);
+    locationField.disabled = !supportsTop && !draft.compartments?.length;
+    refreshStorage();
+  }
+  refreshLocations();
 
   function uploadChanged(busy: boolean) {
     uploads += busy ? 1 : -1;
@@ -167,16 +191,17 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   organize.onclick = () => {
     if (uploads || !form.hidden && !form.reportValidity()) return;
     openOrganizer(dialog, mapId, draft, units, proposal => {
-      for (const [index, { location, x, z, angle }] of proposal.entries()) {
+      for (const [index, { location, compartmentId, x, z, angle }] of proposal.entries()) {
         const entry = items[index];
-        Object.assign(entry, { location, x, z, angle });
+        Object.assign(entry, { location, compartmentId, x, z, angle });
         refreshEntry(entry);
       }
       if (selected) {
-        field("location").value = selected.location;
+        locationField.value = locationValue(selected);
         field("angle").value = String(Math.round(selected.angle * 180 / Math.PI) % 360);
         placementHint(selected);
       }
+      refreshStorage();
       refreshCoverage();
       status.textContent = "Layout applied to draft. Save inventory to keep it.";
     });
@@ -196,7 +221,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   function refreshEntry(item: Belonging) {
     const { row, shape } = entries.get(item)!;
     row.querySelector("span")!.textContent = item.label;
-    row.querySelector("small")!.textContent = item.location === "top" ? "On top" : "Inside";
+    row.querySelector("small")!.textContent = locationLabel(draft, item);
     row.style.setProperty("--swatch", item.color);
     shape.setAttribute("aria-label", `Position ${item.label}`);
     shape.title = item.label;
@@ -242,7 +267,12 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
 
   function placementHint(item: Belonging) {
     const hint = find("#inv-placement");
-    if (!supportsTop) {
+    if (item.compartmentId) {
+      const space = storageUsage(draft).find(space => space.id === item.compartmentId);
+      hint.textContent = space?.overCapacity || space?.oversized
+        ? `Check ${space.label}. ${space.overCapacity ? "The items exceed its volume." : "An item may be too large."}`
+        : `Stored in ${locationLabel(draft, item)}. Hidden in the 3D view.`;
+    } else if (!supportsTop) {
       hint.textContent = "";
     } else if (!fitsSurface(item, width, depth, round)) {
       hint.textContent = "Too large for the surface. Resize or rotate the item before placing it on top.";
@@ -271,7 +301,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     if (!item) return true;
     field("label").value = item.label;
     field("color").value = item.color;
-    field("location").value = item.location;
+    locationField.value = locationValue(item);
     field("angle").value = String((Math.round(item.angle * 180 / Math.PI) % 360 + 360) % 360);
     for (const axis of ["width", "depth", "height"] as const) {
       field(axis).value = String(Number((item[axis] / (units === "metric" ? 0.01 : 0.0254)).toFixed(2)));
@@ -313,6 +343,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     if (!selected) return;
     const input = event.target as HTMLInputElement;
     const key = input.name;
+    const previousSpace = selected.compartmentId;
     if (key === "label") {
       const label = input.value.trim();
       input.setCustomValidity(label ? "" : "Enter a name.");
@@ -321,7 +352,9 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     } else if (key === "color") {
       selected.color = input.value;
     } else if (key === "location") {
-      selected.location = input.value === "inside" ? "inside" : "top";
+      status.textContent = "";
+      selected.location = input.value === "top" ? "top" : "inside";
+      selected.compartmentId = input.value.startsWith("space:") ? input.value.slice(6) : undefined;
     } else if (key === "angle") {
       if (!input.validity.valid) return;
       selected.angle = Number(input.value) * Math.PI / 180;
@@ -336,12 +369,15 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
       selected[key] = meters;
     }
     constrainToSurface(selected, width, depth, round);
-    if (!supportsTop || !fitsSurface(selected, width, depth, round)) {
+    if (selected.location === "top" && (!supportsTop || !fitsSurface(selected, width, depth, round))) {
       selected.location = "inside";
-      field("location").value = "inside";
+      selected.compartmentId = previousSpace;
+      locationField.value = locationValue(selected);
+      if (previousSpace) status.textContent = "Too large for the surface. Kept in its storage space.";
     }
     placementHint(selected);
     refreshEntry(selected);
+    if (key === "location" || key === "width" || key === "depth" || key === "height") refreshStorage();
     if (key !== "label" && key !== "color" && key !== "height") refreshCoverage();
   };
 
@@ -353,6 +389,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     row.remove();
     entries.delete(selected);
     items.splice(index, 1);
+    refreshStorage();
     for (const input of form.querySelectorAll("input")) input.setCustomValidity("");
     form.hidden = true;
     select(items[index] ?? items.at(-1));
@@ -409,10 +446,15 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   };
   items.forEach(createEntry);
   updateCount();
-  select(items[0]);
+  select(items.find(entry => entry.id === initialItemId) ?? items[0]);
   refreshCoverage();
   document.body.append(dialog);
   dialog.showModal();
+  if (initialItemId && selected) {
+    const row = entries.get(selected)!.row;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }
   return () => {
     if (!dialog.isConnected) return;
     // Teardown aborts uploads immediately instead of waiting for the queued close event.

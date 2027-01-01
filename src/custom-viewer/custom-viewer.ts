@@ -221,7 +221,7 @@ export function mountCustomApartmentViewer(
   }
 
   function deleteFurniture(item: MapFurnitureItem) {
-    if ((item.belongings?.length || item.photoIds?.length || item.modelId) &&
+    if ((item.belongings?.length || item.compartments?.length || item.photoIds?.length || item.modelId) &&
         !confirm("Remove this furniture, its belongings and all attached photos and models?")) return;
     map.furniture = map.furniture.filter(f => f.id !== item.id);
     selectedItemId = null;

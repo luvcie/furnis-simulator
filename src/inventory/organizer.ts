@@ -1,6 +1,7 @@
 import { downloadJson } from "../map-editor/export.ts";
 import { furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
-import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
+import { formatVolume, inventoryIndex, locationLabel, storageUsage } from "./compartments.ts";
+import type { ApartmentMap, Belonging, MapFurnitureItem } from "../maps/schema.ts";
 import { formatArea, formatLength, type UnitSystem } from "../maps/units.ts";
 import { analyzeApartment, analyzePiece, clearFront, reviewLayout } from "./organization.ts";
 import { agentSnapshot } from "./suggestions.ts";
@@ -30,25 +31,83 @@ function createReview(title: string, subtitle: string) {
   return { dialog, body: dialog.querySelector<HTMLElement>(".org-content")! };
 }
 
-export function openClutterReview(furniture: MapFurnitureItem[], units: UnitSystem, open: (piece: MapFurnitureItem) => void) {
-  const { pieces, onTop, inside, area, coverage } = analyzeApartment(furniture);
+export function openClutterReview(map: ApartmentMap, units: UnitSystem, open: (piece: MapFurnitureItem, itemId?: string) => void) {
+  const { pieces, onTop, inside, area, coverage } = analyzeApartment(map.furniture);
+  const index = inventoryIndex(map);
+  const byPiece = new Map(map.furniture.filter(piece => piece.compartments?.length)
+    .map(piece => [piece, storageUsage(piece)]));
+  const spaces = [...byPiece.values()].flat();
+  const free = spaces.reduce((total, space) => total + space.freeLiters, 0);
+  const assigned = spaces.reduce((total, space) => total + space.count, 0);
+  const warnings = spaces.filter(space => space.overCapacity || space.oversized).length;
   const { dialog, body } = createReview("Clutter overview", "Apartment inventory");
   dialog.classList.add("org-overview");
-  body.innerHTML = `<strong>${onTop} on top · ${inside} inside</strong>
-    <p>${area ? `About ${percent(coverage)} of ${formatArea(area, units)} covered across furniture with recorded belongings.` : "All recorded items are stored inside."}</p>
-    <h3>Choose a piece to open its inventory</h3>`;
-  for (const { piece, area, coverage, overlaps, onTop, inside } of pieces) {
+  body.innerHTML = `<div class="inv-fields"><label>Find belongings
+      <input type="search" maxlength="160" placeholder="Item, drawer, furniture or room" autofocus></label></div>
+    <div class="org-totals"><strong>${onTop} on top · ${inside} inside</strong>
+    <p>${area ? `About ${percent(coverage)} of ${formatArea(area, units)} covered across furniture with recorded belongings.` : inside ? "All recorded items are stored inside." : "No belongings recorded yet."}</p>
+    ${spaces.length ? `<p>~${formatVolume(free, units)} free across ${spaces.length} measured space${spaces.length === 1 ? "" : "s"} · ${inside - assigned} inside without a specific space</p>` : ""}
+    ${warnings ? `<p class="inv-warning">Check measurements in ${warnings} storage space${warnings === 1 ? "" : "s"}.</p>` : ""}
+    </div><h3 role="status"></h3><div class="org-results"></div>`;
+  const search = body.querySelector("input")!;
+  const heading = body.querySelector("h3")!;
+  const totals = body.querySelector<HTMLElement>(".org-totals")!;
+  const results = body.querySelector(".org-results")!;
+  function addResult(piece: MapFurnitureItem, label: string, detail: string, stat: string, itemId?: string) {
     const row = document.createElement("button");
     row.className = "org-piece";
-    row.innerHTML = `<span><strong></strong><small>${onTop} on top · ${inside} inside${overlaps ? ` · ${overlaps} overlapping pair${overlaps === 1 ? "" : "s"}` : ""}</small></span>
-      <span>${area ? percent(coverage) + " covered" : "Stored"} ›</span>`;
-    row.querySelector("strong")!.textContent = furnitureLabel(piece);
+    row.innerHTML = "<span><strong></strong><small></small></span><span></span>";
+    row.querySelector("strong")!.textContent = label;
+    row.querySelector("small")!.textContent = detail;
+    row.lastElementChild!.textContent = stat + " ›";
     row.onclick = () => {
       dialog.close();
-      open(piece);
+      open(piece, itemId);
     };
-    body.append(row);
+    results.append(row);
   }
+  function showResults() {
+    const query = search.value.toLowerCase().trim();
+    totals.hidden = !!query;
+    results.replaceChildren();
+    if (!query) {
+      heading.textContent = "Choose a piece to open its inventory";
+      for (const { piece, area, coverage, overlaps, onTop, inside } of pieces) {
+        const storage = byPiece.get(piece) ?? [];
+        const warning = storage.some(space => space.oversized || space.overCapacity);
+        const available = storage.reduce((total, space) => total + space.freeLiters, 0);
+        const detail = `${onTop} on top · ${inside} inside` +
+          (overlaps ? ` · ${overlaps} overlapping pair${overlaps === 1 ? "" : "s"}` : "") +
+          (warning ? " · Check storage" : storage.length ? ` · ~${formatVolume(available, units)} free` : "");
+        addResult(piece, furnitureLabel(piece), detail, area ? percent(coverage) + " covered" : "Stored");
+      }
+      for (const [piece, storage] of byPiece) {
+        if (piece.belongings?.length) continue;
+        const available = storage.reduce((total, space) => total + space.freeLiters, 0);
+        addResult(piece, furnitureLabel(piece), "Empty storage", formatVolume(available, units) + " free");
+      }
+      return;
+    }
+    const terms = query.split(/\s+/);
+    const matches = index.filter(entry => terms.every(term => entry.text.includes(term)));
+    heading.textContent = matches.length ? `${matches.length} matching item${matches.length === 1 ? "" : "s"}` : "No matching belongings";
+    let offset = 0;
+    const more = document.createElement("button");
+    more.className = "secondary";
+    more.textContent = "Show more";
+    function nextPage() {
+      more.remove();
+      for (const { piece, item, where } of matches.slice(offset, offset + 50)) {
+        addResult(piece, item.label, where, "Open", item.id);
+      }
+      offset += 50;
+      if (offset < matches.length) results.append(more);
+    }
+    more.onclick = nextPage;
+    nextPage();
+  }
+  search.oninput = showResults;
+  showResults();
   document.body.append(dialog);
   dialog.showModal();
   return () => dialog.remove();
@@ -115,7 +174,7 @@ export function openOrganizer(
     const stats = items && analyzePiece(piece, items);
     const changed = items?.filter((item, index) => {
       const old = original[index];
-      return item.location !== old.location || item.x !== old.x || item.z !== old.z || item.angle !== old.angle;
+      return item.location !== old.location || item.compartmentId !== old.compartmentId || item.x !== old.x || item.z !== old.z || item.angle !== old.angle;
     });
     const useful = stats && !stats.overlaps && changed?.length &&
       (reasons || stats.front > current.front + 0.001 || current.overlaps > 0);
@@ -135,7 +194,7 @@ export function openOrganizer(
         const label = document.createElement("strong");
         const index = itemNumbers.get(item.id)!;
         label.textContent = `${index}. ${item.label}`;
-        const where = item.location === "inside" ? "Inside" :
+        const where = item.location === "inside" ? locationLabel(piece, item) :
           `${item.z < -depth / 6 ? "Back" : item.z > depth / 6 ? "Front" : "Middle"} ${item.x < -width / 6 ? "left" : item.x > width / 6 ? "right" : "center"}`;
         const rotation = item.angle !== original[index - 1].angle ? ` · ${Math.round(item.angle * 180 / Math.PI)}°` : "";
         row.append(label, ` → ${where}${rotation}`, reasons ? ` · ${reasons.get(item.id)}` : "");

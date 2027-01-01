@@ -638,10 +638,10 @@ export function mountMapEditor(
     commitChange(false);
   }
 
-  function manageBelongings(item: MapFurnitureItem) {
+  function manageBelongings(item: MapFurnitureItem, initialItemId?: string) {
     importRevision++;
     closeInventory = openInventory({
-      mapId: map.id, item, ...furnitureSurface(item), units: unit, onSave: updatePiece,
+      mapId: map.id, item, initialItemId, ...furnitureSurface(item), units: unit, onSave: updatePiece,
     });
   }
 
@@ -649,7 +649,7 @@ export function mountMapEditor(
     if (selectedFurnitureId) {
       const item = map.furniture.find(piece => piece.id === selectedFurnitureId);
       if (!item) return;
-      if ((item.belongings?.length || item.photoIds?.length || item.modelId) &&
+      if ((item.belongings?.length || item.compartments?.length || item.photoIds?.length || item.modelId) &&
           !confirm("Remove this furniture, its belongings and attached files?")) return;
       pushUndo();
       map.furniture = map.furniture.filter(piece => piece !== item);
@@ -997,9 +997,9 @@ export function mountMapEditor(
         if (tool !== "furnish") setTool("furnish");
       }, selectFurniture, () => {
         importRevision++;
-        closeInventory = openClutterReview(map.furniture, unit, piece => {
+        closeInventory = openClutterReview(map, unit, (piece, itemId) => {
           selectFurniture(piece);
-          manageBelongings(piece);
+          manageBelongings(piece, itemId);
         });
       });
   }
