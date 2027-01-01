@@ -1,6 +1,5 @@
-import { readBackup } from "./read-backup.ts";
-import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { readBackup, readBoundedFile } from "./read-backup.ts";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { furnitureLabel, furnitureSurface, modelReferences, photoReferences, surfaceCoverage } from "../src/maps/belongings.ts";
@@ -8,6 +7,7 @@ import { normalizeApartmentMap, type ApartmentMap } from "../src/maps/schema.ts"
 import { presets } from "../src/inventory/presets.ts";
 import { MAX_GLB_BYTES, validateGlb } from "../src/models/validate.ts";
 import { backupLimits, glbPrefix, jpegPrefix } from "../src/photos/backup.ts";
+import { checkPhotoSize } from "../src/photos/dimensions.ts";
 
 const privateFile = { flag: "wx", mode: 0o600 };
 
@@ -35,11 +35,11 @@ function guide(map: ApartmentMap) {
   };
 }
 
-function checkAttachment(bytes: Buffer, ext: "jpg" | "glb") {
+async function checkAttachment(bytes: Buffer<ArrayBuffer>, ext: "jpg" | "glb") {
   if (ext === "jpg") {
-    if (bytes.length < 3 || bytes.readUIntBE(0, 3) !== 0xffd8ff) throw new Error("Expected a JPEG reference photo.");
+    await checkPhotoSize(new Blob([bytes], { type: "image/jpeg" }));
   } else {
-    const completeBuffer = bytes.buffer instanceof ArrayBuffer && bytes.byteLength === bytes.buffer.byteLength;
+    const completeBuffer = bytes.byteLength === bytes.buffer.byteLength;
     validateGlb(completeBuffer ? bytes.buffer : new Uint8Array(bytes).buffer);
   }
 }
@@ -52,11 +52,14 @@ export async function unpack(path: string) {
       [ids, photos, jpegPrefix, "jpg"],
       [modelIds, models, glbPrefix, "glb"],
     ] as const) {
+      const limit = ext === "jpg" ? backupLimits.photoBytes : MAX_GLB_BYTES;
       for (const id of references) {
         const value = data?.[id];
         if (typeof value !== "string" || !value.startsWith(prefix)) throw new Error(`Missing ${ext} attachment.`);
+        if (value.length > prefix.length + Math.ceil(limit / 3) * 4) throw new Error(`Oversized ${ext} attachment.`);
         const bytes = Buffer.from(value.slice(prefix.length), "base64");
-        checkAttachment(bytes, ext);
+        if (bytes.length > limit) throw new Error(`Oversized ${ext} attachment.`);
+        await checkAttachment(bytes, ext);
         await writeFile(join(folder, id + "." + ext), bytes, privateFile);
       }
     }
@@ -75,23 +78,15 @@ export async function pack(folder: string) {
   const embeddedModels: Record<string, string> = {};
   let total = 0;
   for (const [references, data, prefix, ext, limit] of [
-    [ids, embeddedPhotos, jpegPrefix, "jpg", 12 * 1024 * 1024],
+    [ids, embeddedPhotos, jpegPrefix, "jpg", backupLimits.photoBytes],
     [modelIds, embeddedModels, glbPrefix, "glb", MAX_GLB_BYTES],
   ] as const) {
     for (const id of references) {
-      // Only normalized hex IDs are allowed. Never follow links outside the inventory.
-      const handle = await open(join(folder, id + "." + ext), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      try {
-        const info = await handle.stat();
-        if (!info.isFile() || info.size > limit) throw new Error(`Invalid or oversized ${ext} attachment.`);
-        total += Math.ceil(info.size / 3) * 4;
-        if (total > backupLimits.bytes) throw new Error("Backup exceeds 64 MiB.");
-        const bytes = await handle.readFile();
-        checkAttachment(bytes, ext);
-        data[id] = prefix + bytes.toString("base64");
-      } finally {
-        await handle.close();
-      }
+      const bytes = await readBoundedFile(join(folder, id + "." + ext), limit, `Invalid or oversized ${ext} attachment.`);
+      total += Math.ceil(bytes.length / 3) * 4;
+      if (total > backupLimits.bytes) throw new Error("Backup exceeds 64 MiB.");
+      await checkAttachment(bytes, ext);
+      data[id] = prefix + bytes.toString("base64");
     }
   }
   const output = join(folder, `proposal-${Date.now()}.apartment.json`);

@@ -6,9 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { parseSuggestions, type Suggestion } from "../src/inventory/suggestions.ts";
 import { jpegPrefix } from "../src/photos/backup.ts";
-
-// A single black pixel, using the same JPEG data URL format as the gallery.
-const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
+import { jpeg, oversizedJpeg } from "./jpeg-fixture.ts";
 
 test("stdio tools expose only linked photos and create separate, validated review files", async () => {
   const folder = await mkdtemp(join(tmpdir(), "furnis-mcp-test-"));
@@ -16,10 +14,7 @@ test("stdio tools expose only linked photos and create separate, validated revie
   const photoId = "ab".repeat(16);
   const unlinked = "cd".repeat(16);
   const oversized = "ef".repeat(16);
-  const large = Buffer.from(jpeg, "base64");
-  const frame = large.indexOf(Buffer.from([0xff, 0xc0]));
-  large.writeUInt16BE(8000, frame + 5);
-  large.writeUInt16BE(8000, frame + 7);
+  const large = oversizedJpeg();
   const snapshot = JSON.stringify({
     id: "my-apartment", walls: [],
     furniture: [{

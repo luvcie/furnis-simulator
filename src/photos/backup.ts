@@ -5,7 +5,7 @@ import { MAX_GLB_BYTES } from "../models/validate.ts";
 import { deletePhotos, readPhoto, savePhoto } from "./storage.ts";
 
 // The browser needs to parse the whole JSON file before attachments can be decoded.
-export const backupLimits = { bytes: 64 * 1024 * 1024, photos: 256 };
+export const backupLimits = { bytes: 64 * 1024 * 1024, photos: 256, photoBytes: 12 * 1024 * 1024 };
 export const jpegPrefix = "data:image/jpeg;base64,";
 export const glbPrefix = "data:model/gltf-binary;base64,";
 const sizeError = "Backups support up to 256 photos and 64 MiB total. Export without photos or models to reduce size.";
@@ -65,7 +65,7 @@ export async function exportApartmentFile(
 function decodeAttachment(value: unknown, kind: "photo" | "model"): Blob {
   const invalid = new Error(`The apartment backup contains a missing or invalid ${kind}.`);
   const prefix = kind === "photo" ? jpegPrefix : glbPrefix;
-  const maxBytes = kind === "photo" ? 12 * 1024 * 1024 : MAX_GLB_BYTES;
+  const maxBytes = kind === "photo" ? backupLimits.photoBytes : MAX_GLB_BYTES;
   if (typeof value !== "string" || !value.startsWith(prefix) ||
       value.length > prefix.length + Math.ceil(maxBytes / 3) * 4) throw invalid;
   let bytes: string;

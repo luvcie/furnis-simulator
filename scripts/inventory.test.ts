@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBlankMap } from "../src/maps/schema.ts";
 import { addFromPreset } from "../src/inventory/presets.ts";
 import { tetrahedronGlb } from "../src/models/glb-fixture.ts";
-import { glbPrefix } from "../src/photos/backup.ts";
+import { jpeg, oversizedJpeg } from "./jpeg-fixture.ts";
+import { backupLimits, glbPrefix, jpegPrefix } from "../src/photos/backup.ts";
 import { pack, unpack } from "./inventory.ts";
 
 test("a local proposal carries the original reference and leaves the source untouched", async () => {
@@ -16,7 +17,7 @@ test("a local proposal carries the original reference and leaves the source unto
   const desk = { id: "desk", modelId, kind: "desk", x: 1, z: 2, angle: 0, photoIds: [photoId] };
   const map = {
     ...createBlankMap(), furniture: [desk],
-    embeddedPhotos: { [photoId]: "data:image/jpeg;base64,/9j/2Q==" },
+    embeddedPhotos: { [photoId]: jpegPrefix + jpeg },
     embeddedModels: { [modelId]: glbPrefix + model.toString("base64") },
   };
   const file = join(dir, "input.json");
@@ -30,7 +31,7 @@ test("a local proposal carries the original reference and leaves the source unto
     expect(draft.embeddedModels).toBeUndefined();
     const modelPath = join(folder, modelId + ".glb");
     expect(await readFile(modelPath)).toEqual(model);
-    expect((await readFile(join(folder, photoId + ".jpg"))).length).toBe(4);
+    expect(await readFile(join(folder, photoId + ".jpg"), "base64")).toBe(jpeg);
     draft.furniture[0].belongings = [addFromPreset("mug", [], 1.4, 0.7)];
     draft.furniture[0].belongings[0].modelId = modelId;
     await writeFile(plan, JSON.stringify(draft));
@@ -53,6 +54,45 @@ test("pack rejects a linked inventory manifest", async () => {
   try {
     await writeFile(join(folder, "plan.json"), JSON.stringify(createBlankMap()));
     await symlink("plan.json", join(folder, "apartment.json"));
+    await expect(pack(folder)).rejects.toThrow();
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("packing and unpacking reject oversized JPEG dimensions", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "furnis-photo-"));
+  const id = "13".repeat(16);
+  const bytes = oversizedJpeg();
+  const map = {
+    ...createBlankMap(),
+    furniture: [{ id: "piece", kind: "desk", x: 0, z: 0, photoIds: [id] }],
+    embeddedPhotos: { [id]: jpegPrefix + bytes.toString("base64") },
+  };
+  const path = join(folder, "apartment.json");
+  try {
+    await writeFile(path, JSON.stringify(map));
+    await writeFile(join(folder, id + ".jpg"), bytes);
+    await expect(pack(folder)).rejects.toThrow("megapixel");
+    await expect(unpack(path)).rejects.toThrow("megapixel");
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("packing enforces the file size limit and rejects linked attachments", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "furnis-attachment-"));
+  const id = "21".repeat(16);
+  const photo = join(folder, id + ".jpg");
+  try {
+    const map = { ...createBlankMap(), furniture: [{ kind: "desk", x: 0, z: 0, photoIds: [id] }] };
+    await writeFile(join(folder, "apartment.json"), JSON.stringify(map));
+    await writeFile(photo, Buffer.from(jpeg, "base64"));
+    await truncate(photo, backupLimits.photoBytes + 1);
+    await expect(pack(folder)).rejects.toThrow("oversized");
+    await rm(photo);
+    await writeFile(join(folder, "other.jpg"), Buffer.from(jpeg, "base64"));
+    await symlink("other.jpg", photo);
     await expect(pack(folder)).rejects.toThrow();
   } finally {
     await rm(folder, { recursive: true });
