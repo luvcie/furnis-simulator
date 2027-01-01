@@ -168,9 +168,11 @@ window.addEventListener("popstate", async () => {
   if (view) {
     if (flushingHistory === view) return;
     flushingHistory = view;
-    let saved: boolean;
+    let saved = false;
     try {
       saved = await view.flush();
+    } catch (error) {
+      console.error("Could not save before navigating", error);
     } finally {
       if (flushingHistory === view) flushingHistory = null;
     }
