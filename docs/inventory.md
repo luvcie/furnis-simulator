@@ -8,6 +8,14 @@
 
 Coverage estimates the union of the visible rectangular footprints, so overlapping items count only once. The estimate does not measure storage capacity. Inside is a single storage location per piece. The editor allows manual overlap and models up to 250 belongings per piece.
 
+## Review clutter and compare layouts
+
+After saving some belongings, choose **Review clutter** under **Furniture & belongings** in the floor plan. The overview lists overlapping pairs first, then the most covered surfaces. The apartment percentage divides the total occupied area by the total usable surface area of furniture with recorded belongings. Empty inventories and pieces without a supporting surface contribute no area.
+
+Choose a piece and open **Organize** below its top view. Green shows the clear strip at the front. The local suggestion tries to move items into rows along the back, preserving rotations and keeping everything on the surface. It only appears if it frees more space at the front or resolves overlap. Matching numbers identify the same item in both diagrams on surfaces with up to 12 items.
+
+To compare a different layout, follow the [agent layout instructions](mcp.md#propose-a-layout). Choose **Apply to draft** to try an arrangement. Adjust individual items, then choose **Save inventory** to keep it. Cancel discards the draft, and **Undo** in the floor plan restores the previous inventory after saving. No suggestion deletes belongings.
+
 ## Identify objects in a photo
 
 Open **Photo assistant** in the inventory and choose **Export for agent**. This shares one piece of furniture, its measurements, its belongings and their linked photos. Follow the [MCP setup guide](mcp.md) to have a vision agent inspect the photos and save a suggestions file. Furnis does not upload photos automatically. Your agent may send them to its provider.

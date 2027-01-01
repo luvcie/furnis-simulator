@@ -1,4 +1,5 @@
 import type { ApartmentSession } from "../maps/attachment-session.ts";
+import { openClutterReview } from "../inventory/organizer.ts";
 import { openInventory } from "../inventory/editor.ts";
 import { attachmentIds, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { deleteModels } from "../models/storage.ts";
@@ -994,7 +995,13 @@ export function mountMapEditor(
       kind => {
         pieceKind = kind;
         if (tool !== "furnish") setTool("furnish");
-      }, selectFurniture);
+      }, selectFurniture, () => {
+        importRevision++;
+        closeInventory = openClutterReview(map.furniture, unit, piece => {
+          selectFurniture(piece);
+          manageBelongings(piece);
+        });
+      });
   }
 
   function bindSummaryHandlers() {

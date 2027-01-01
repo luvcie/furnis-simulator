@@ -4,9 +4,10 @@ import { readBackup } from "./read-backup.ts";
 import { writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { layoutBase, reviewLayout } from "../src/inventory/organization.ts";
 import { parseSuggestions } from "../src/inventory/suggestions.ts";
 import { furnitureLabel, furnitureSurface, photoReferences } from "../src/maps/belongings.ts";
-import { belongingKinds, normalizeApartmentMap } from "../src/maps/schema.ts";
+import { belongingKinds, MAX_BELONGINGS_PER_PIECE, normalizeApartmentMap } from "../src/maps/schema.ts";
 import { checkPhotoSize } from "../src/photos/dimensions.ts";
 import { backupLimits, jpegPrefix } from "../src/photos/backup.ts";
 
@@ -50,11 +51,11 @@ async function readSnapshot(path: string) {
       ...item, photoIds: photoIds?.filter(id => photos.has(id)) ?? [],
     })) ?? [],
   }));
-  return { apartmentId: map.id, furniture, photos };
+  return { apartmentId: map.id, furniture, photos, pieces: map.furniture };
 }
 
 async function start(path: string) {
-  const { apartmentId, furniture, photos } = await readSnapshot(path);
+  const { apartmentId, furniture, photos, pieces } = await readSnapshot(path);
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   serveStdio(() => {
     const server = new McpServer({ name: "furnis-inventory", version: "1.0.0" });
@@ -93,6 +94,27 @@ async function start(path: string) {
       const name = `furnis-${crypto.randomUUID()}.suggestions.json`;
       await writeFile(join(dirname(path), name), JSON.stringify(suggestions, null, 2), { flag: "wx", mode: 0o600 });
       return { content: [{ type: "text", text: `Saved ${name} next to the export. Choose Import suggestions on the same piece to review.` }] };
+    });
+    const move = { id: z.string().min(1), reason: z.string().trim().min(1).max(300) };
+    server.registerTool("propose_layout", {
+      description: "Save a separate layout for review. Move existing belongings by ID on one piece. Omitted items stay in place. Use meters from the center, x right, z down, positive radians counterclockwise. Avoid overlapping footprints. Inside hides an item without deleting it. Explain each move and flag uncertain storage or possible duplicates for the user to review.",
+      inputSchema: z.strictObject({
+        furnitureId: z.string().min(1),
+        moves: z.array(z.discriminatedUnion("location", [
+          z.strictObject({ ...move, location: z.literal("inside") }),
+          z.strictObject({ ...move, location: z.literal("top"), x: z.number(), z: z.number(),
+            angle: z.number().min(-2 * Math.PI).max(2 * Math.PI) }),
+        ])).min(1).max(MAX_BELONGINGS_PER_PIECE),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }, async args => {
+      const piece = pieces.find(piece => piece.id === args.furnitureId);
+      if (!piece) throw new Error("Unknown furniture ID.");
+      const layout = { version: 1, apartmentId, base: layoutBase(piece), ...args };
+      reviewLayout(layout, apartmentId, piece);
+      const name = `furnis-${crypto.randomUUID()}.layout.json`;
+      await writeFile(join(dirname(path), name), JSON.stringify(layout, null, 2), { flag: "wx", mode: 0o600 });
+      return { content: [{ type: "text", text: `Saved ${name} next to the export. Choose Organize → Import layout on the same piece.` }] };
     });
     return server;
   });
