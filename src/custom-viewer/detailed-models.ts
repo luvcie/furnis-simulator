@@ -83,6 +83,7 @@ export class ApartmentModels {
   instantiate(target: Target, dimensions: Dimensions, furnitureId: string) {
     const template = this.placements.get(target)?.template;
     if (!template) return;
+    // Clones share geometry, materials and textures. Only the cache disposes those resources.
     const instance = template.clone();
     instance.scale.multiply(new Vector3(dimensions.width, dimensions.height, dimensions.depth));
     instance.traverse(node => {

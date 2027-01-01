@@ -253,19 +253,8 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     box(mainMat, w, h, d, 0, h * 0.5, 0);
   }
 
-  const procedural = models && item.belongings?.some(entry => entry.modelId)
-    ? item.belongings.filter(entry => {
-        if (entry.location === "inside") return false;
-        const detail = models.instantiate(entry, entry, item.id);
-        if (!detail) return true;
-        detail.position.set(entry.x, surfaceY, entry.z + surface.offsetZ);
-        detail.rotation.y = entry.angle;
-        group.add(detail);
-        return false;
-      })
-    : item.belongings;
-  const disposeBelongings = procedural?.length
-    ? addBelongings(group, procedural, surfaceY, surface.offsetZ)
+  const disposeBelongings = item.belongings?.length
+    ? addBelongings(group, item.belongings, surfaceY, surface.offsetZ, models)
     : undefined;
 
   // Subtle ground contact shadow

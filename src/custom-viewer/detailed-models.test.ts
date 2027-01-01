@@ -45,6 +45,17 @@ test("a GLB can replace both proxies while sharing resources and preserving tran
   let disposed = 0;
   meshes[0].geometry.addEventListener("dispose", () => disposed++);
   built.dispose();
+  for (const palette of ["linen", "pine", "pearl"]) {
+    const rebuilt = buildCustomFurnitureMesh(desk, palette, library);
+    const instances = rebuilt.group.children.filter(child => child instanceof Group);
+    expect(instances).toHaveLength(2);
+    for (const instance of instances) {
+      const mesh = instance.getObjectByProperty("isMesh", true) as Mesh;
+      expect(mesh.geometry).toBe(meshes[0].geometry);
+      expect(mesh.material).toBe(meshes[0].material);
+    }
+    rebuilt.dispose();
+  }
   expect(disposed).toBe(0);
   library.remove(desk, ["shared"]);
   library.dispose();
@@ -118,5 +129,27 @@ test("removing a loaded placement frees draw calls for a pending import", async 
   expect(errors).toEqual([]);
   expect(ready).toEqual(pieces.map(piece => piece.id));
   expect(library.instantiate(pieces[1], mug, "second")).toBeDefined();
+  library.dispose();
+});
+
+test("only surface items render before and after a sibling's GLB loads", async () => {
+  const piece = { ...desk, modelId: undefined, belongings: [
+    mug,
+    { ...mug, id: "stored", location: "inside" as const, modelId: undefined },
+    { ...mug, id: "visible", kind: "box" as const, modelId: undefined },
+  ] };
+  const library = new ApartmentModels();
+  const before = buildCustomFurnitureMesh(piece, "pearl", library);
+  const count = (group: Group) => group.children.reduce((sum, child) =>
+    sum + (child instanceof InstancedMesh ? child.count : 0), 0);
+  expect(count(before.group)).toBe(4); // Three mug parts and one box.
+  before.dispose();
+  await library.load("map", [piece], () => {}, reason => { throw new Error(reason); },
+    async () => new Blob([tetrahedronGlb()]));
+  const after = buildCustomFurnitureMesh(piece, "pearl", library);
+  expect(count(after.group)).toBe(1);
+  expect(after.group.children.filter(child => child instanceof Group)).toHaveLength(1);
+  expect(piece.belongings).toHaveLength(3);
+  after.dispose();
   library.dispose();
 });

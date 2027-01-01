@@ -11,6 +11,7 @@ import {
   Vector3,
 } from "three";
 import type { Belonging } from "../maps/schema.ts";
+import type { ApartmentModels } from "./detailed-models.ts";
 
 // Unit shapes let unlike objects share a draw call, including their different colors.
 const primitives = {
@@ -27,6 +28,7 @@ export function addBelongings(
   items: readonly Belonging[],
   surfaceY: number,
   offsetZ: number,
+  models?: ApartmentModels,
 ) {
   const batches = new Map<Shape, { matrix: Matrix4; color: string }[]>();
   const pose = new Matrix4();
@@ -41,10 +43,19 @@ export function addBelongings(
   }
 
   for (const item of items) {
+    // Inside items stay in the inventory and never occupy the visible surface.
     if (item.location !== "top") continue;
+    const z = item.z + offsetZ;
+    const detail = item.modelId && models?.instantiate(item, item, parent.userData.furnitureId);
+    if (detail) {
+      detail.position.set(item.x, surfaceY, z);
+      detail.rotation.y = item.angle;
+      parent.add(detail);
+      continue;
+    }
     pose.makeRotationY(item.angle)
       .scale(size.set(item.width, item.height, item.depth))
-      .setPosition(item.x, surfaceY, item.z + offsetZ);
+      .setPosition(item.x, surfaceY, z);
 
     const { color } = item;
     const dark = "#27323c";
