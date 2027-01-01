@@ -6,11 +6,19 @@
 4. Add items, drag them on the surface and adjust their measurements. Arrow keys move a focused item by 1 cm, or 5 cm with Shift. Select **Inside** to keep an item in the inventory but hide it from the tabletop. You can also attach photos to individual items.
 5. Choose **Save inventory**, then **Walk in 3D**. Moving or rotating the furniture carries its belongings with it. From the 3D Furnish panel, select a piece and choose **Manage belongings** to reopen its inventory.
 
-Coverage estimates the union of the visible rectangular footprints, so overlapping items count only once. The estimate does not measure storage capacity. Inside is a single storage location per piece. The editor allows manual overlap and models up to 250 belongings per piece.
+Coverage estimates the union of the visible rectangular footprints, so overlapping items count only once. The editor allows manual overlap and models up to 250 belongings per piece.
+
+## Measure storage and find a belonging
+
+1. Open **Photos & belongings** and choose **+ Add storage**. Name a drawer, shelf or bin. Enter the usable width, depth and height inside it in centimeters or inches. Each piece can have up to 32 spaces.
+2. Select a belonging and choose the space under **Location**. **Inside** remains available for items whose exact location you haven’t recorded. Removing a space returns its contents to **Inside**. Stored items stay hidden in 3D.
+3. Choose **Save inventory**. Under **Furniture & belongings**, open **Search & review clutter** and enter part of an item, room, furniture or space name. For example, try `charger drawer`. Select a result to open that item.
+
+Free volume is an estimate based on rectangular measurements. A 40 × 30 × 12.5 cm drawer holds 15 L before adding items. Furnis checks upright dimensions in either horizontal orientation and subtracts each item’s volume. Gaps and irregular shapes can reduce usable space. You can save a manual assignment even when the measurements trigger a warning.
 
 ## Review clutter and compare layouts
 
-After saving some belongings, choose **Review clutter** under **Furniture & belongings** in the floor plan. The overview lists overlapping pairs first, then the most covered surfaces. The apartment percentage divides the total occupied area by the total usable surface area of furniture with recorded belongings. Empty inventories and pieces without a supporting surface contribute no area.
+After saving some belongings, choose **Search & review clutter** under **Furniture & belongings** in the floor plan. The overview lists overlapping pairs first, then the most covered surfaces. The apartment percentage divides the total occupied area by the total usable surface area of furniture with recorded belongings. Empty inventories and pieces without a supporting surface contribute no area.
 
 Choose a piece and open **Organize** below its top view. Green shows the clear strip at the front. The local suggestion tries to move items into rows along the back, preserving rotations and keeping everything on the surface. It only appears if it frees more space at the front or resolves overlap. Matching numbers identify the same item in both diagrams on surfaces with up to 12 items.
 

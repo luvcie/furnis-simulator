@@ -40,19 +40,21 @@ The server writes a new `furnis-<uuid>.suggestions.json` beside the export on ea
 
 ## Propose a layout
 
-In **Photos & belongings**, choose **Organize** → **Compare an agent’s layout** → **Export for agent**. This creates a single-piece reference with the current draft’s measurements and item locations. Photos, models and the room plan stay out. Point the MCP client above at `furnis-layout-reference.json` and restart the server. You can also use a Photo assistant export if the agent needs photos.
+In **Photos & belongings**, choose **Organize** → **Compare an agent’s layout** → **Export for agent**. This creates a single-piece reference with the current draft’s measurements, named storage spaces and item locations. Photos, models and the room plan stay out. Point the MCP client above at `furnis-layout-reference.json` and restart the server. You can also use a Photo assistant export if the agent needs photos.
 
 Try this request with your own priorities.
 
-> Use list_furniture to find my desk. Keep the keyboard in reach and leave the front right clear for writing. Flag possible duplicates for me to review. Use propose_layout to save the moves and explain the reason for each one.
+> Use list_furniture to find my desk. Keep the keyboard in reach and leave the front right clear for writing. Put spare cables in the left drawer if they fit. Flag possible duplicates for me to review. Use propose_layout to save the moves and explain the reason for each one.
 
 Choose **Import layout** on the same piece and select the new `.layout.json` file next to the reference. Review the moves before applying them to the draft. The local server and the app both check that items still exist, stay within the surface and avoid overlaps. If the inventory has changed, make a fresh export. Keep the proposal private because it also contains inventory details.
+
+For a named drawer or shelf, use `location: "inside"` and the matching `compartmentId` from the piece’s `compartments` list. Omitting the ID assigns general **Inside** storage. A proposal can swap objects between two full drawers. Furnis checks the final contents of each destination for excessive volume and oversized items. It estimates upright fit and allows a 90° turn. Check the actual arrangement before moving anything.
 
 ## Tool contract
 
 | Tool | Input and output |
 | --- | --- |
-| `list_furniture` | Takes no arguments. Returns furniture IDs, usable surface dimensions, existing belongings and linked photo IDs as JSON text. |
+| `list_furniture` | Takes no arguments. Returns furniture IDs, usable surface dimensions, storage dimensions in meters, estimated free volume in liters, existing belongings and linked photo IDs as JSON text. |
 | `read_photo` | Takes one `photoId` from the listing. Returns an MCP JPEG image block. |
 | `propose_layout` | Takes `furnitureId` and 1–250 `moves`. Each needs an existing belonging’s `id`, a short `reason` and a `location`. For `top`, supply `x`, `z` and `angle`. For `inside`, omit coordinates and rotation. Unlisted items stay in place. |
 | `propose_items` | Takes `furnitureId` and an array of 1–100 new `items`. Saves the following JSON structure with `version` and `apartmentId` added by the server. |
