@@ -164,7 +164,10 @@ export function renderPicker(
             .catch(() => alert("The plan was deleted, but the browser could not remove all local attachments."));
         }
         try {
-          if (!navigator.locks) return await remove();
+          if (!navigator.locks) {
+            if (!confirm("This browser cannot check other tabs. Confirm you have closed this apartment in every other tab before deleting its files.")) return;
+            return await remove();
+          }
           const { attachmentLockName } = await import("./maps/attachment-session.ts");
           await navigator.locks.request(attachmentLockName(id), { ifAvailable: true }, lock => {
             if (lock) return remove();
