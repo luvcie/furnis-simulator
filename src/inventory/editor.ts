@@ -252,7 +252,7 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
     field("label").value = item.label;
     field("color").value = item.color;
     field("location").value = item.location;
-    field("angle").value = String(Math.round(item.angle * 180 / Math.PI) % 360);
+    field("angle").value = String((Math.round(item.angle * 180 / Math.PI) % 360 + 360) % 360);
     for (const axis of ["width", "depth", "height"] as const) {
       field(axis).value = String(Number((item[axis] / (units === "metric" ? 0.01 : 0.0254)).toFixed(2)));
     }
@@ -367,7 +367,6 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   };
 
   function cleanup() {
-    dialog.onclose = null;
     unmountFurnitureModel?.();
     unmountItemModel?.();
     unmountFurniturePhotos();
@@ -395,6 +394,8 @@ export function openInventory({ mapId, item, width, depth, round, supportsTop, u
   dialog.showModal();
   return () => {
     if (!dialog.isConnected) return;
+    // Teardown aborts uploads immediately instead of waiting for the queued close event.
+    dialog.onclose = null;
     dialog.close();
     cleanup();
   };
