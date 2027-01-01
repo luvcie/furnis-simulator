@@ -227,6 +227,7 @@ export function mountCustomApartmentViewer(
     selectedItemId = null;
     void writer.save(map);
     removeMesh(item.id);
+    // Release GPU resources now. The last session prunes photos and models after the save.
     const keep = attachmentIds(map);
     const unused = [item, ...(item.belongings ?? [])].flatMap(entry =>
       entry.modelId && !keep.models.has(entry.modelId) ? [entry.modelId] : []);

@@ -3,14 +3,26 @@ import { cloneMap, createId, normalizeApartmentMap, type ApartmentMap } from "./
 
 export const CUSTOM_MAPS_STORAGE_KEY = "furnis.custom-maps.v1";
 
+function readMapEntries(storage: Pick<Storage, "getItem"> = globalThis.localStorage): unknown[] {
+  const raw = storage.getItem(CUSTOM_MAPS_STORAGE_KEY);
+  if (raw === null) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error("Cannot read saved apartments.");
+  return parsed;
+}
+
+// Cleanup needs to distinguish an absent plan from an unreadable one.
+export function readMapForCleanup(id: string, storage?: Pick<Storage, "getItem">): ApartmentMap | null {
+  const entry = readMapEntries(storage).find(row => row && typeof row === "object" && "id" in row && row.id === id);
+  if (!entry) return null;
+  const map = normalizeApartmentMap(entry);
+  if (!map) throw new Error("Cannot read saved apartment.");
+  return map;
+}
+
 export function listCustomMaps(storage?: Pick<Storage, "getItem">): ApartmentMap[] {
   try {
-    const store = storage ?? globalThis.localStorage;
-    const raw = store?.getItem(CUSTOM_MAPS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
+    return readMapEntries(storage)
       .map((entry) => normalizeApartmentMap(entry))
       .filter((entry): entry is ApartmentMap => entry !== null)
       .sort((a, b) => b.updatedAt - a.updatedAt);

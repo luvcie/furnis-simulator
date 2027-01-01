@@ -2,7 +2,7 @@ import { pruneModels } from "../models/storage.ts";
 import { prunePhotos } from "../photos/storage.ts";
 import { attachmentIds } from "./belongings.ts";
 import { createBlankMap, type ApartmentMap } from "./schema.ts";
-import { getCustomMap } from "./storage.ts";
+import { getCustomMap, readMapForCleanup } from "./storage.ts";
 
 export function attachmentLockName(mapId: string) {
   return `furnis.attachments.${mapId}`;
@@ -37,10 +37,9 @@ function holdAttachments(mapId: string): Promise<() => void> {
       new Promise<void>(release => acquired(release)));
     void held.then(() => locks.request(name, { ifAvailable: true }, async lock => {
       if (!lock) return;
-      const stored = getCustomMap(mapId);
-      if (!stored) return;
-      // Other tabs may still need removed files for a draft or undo history.
-      const keep = attachmentIds(stored);
+      // Only the last view can discard attachments, including uploads to a never-saved plan.
+      const stored = readMapForCleanup(mapId);
+      const keep = attachmentIds(stored ?? { furniture: [] });
       await Promise.all([prunePhotos(mapId, [...keep.photos]), pruneModels(mapId, [...keep.models])]);
     }), reject).catch(error => console.warn("Attachment cleanup failed", error));
   });

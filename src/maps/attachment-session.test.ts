@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { attachmentLockName, openAttachmentSession } from "./attachment-session.ts";
+import { readMapForCleanup } from "./storage.ts";
 
 test("the apartment session waits for the shared lock and releases it on close", async () => {
   const original = Object.getOwnPropertyDescriptor(navigator, "locks");
@@ -36,4 +37,16 @@ test("the apartment session waits for the shared lock and releases it on close",
     if (original) Object.defineProperty(navigator, "locks", original);
     else Reflect.deleteProperty(navigator, "locks");
   }
+});
+
+test("attachment cleanup distinguishes missing plans from unreadable storage", () => {
+  for (const raw of [null, "[]", '[{"id":"other","walls":[]}]']) {
+    expect(readMapForCleanup("home", { getItem: () => raw })).toBeNull();
+  }
+  for (const raw of ["{", "null", '[{"id":"home"}]']) {
+    expect(() => readMapForCleanup("home", { getItem: () => raw })).toThrow();
+  }
+  expect(() => readMapForCleanup("home", { getItem() { throw new Error("Unavailable"); } })).toThrow("Unavailable");
+  const saved = { id: "home", walls: [], furniture: [{ kind: "desk", id: "desk", x: 0, z: 0 }] };
+  expect(readMapForCleanup("home", { getItem: () => JSON.stringify([saved]) })?.furniture[0].id).toBe("desk");
 });
