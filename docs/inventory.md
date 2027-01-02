@@ -39,6 +39,24 @@ Choose **Back to review** or press Escape to leave the preview without making ch
 
 ## Identify objects in a photo
 
+Choose **Photos** on the floor plan. Select a room, piece of furniture, drawer or shelf, then drop in one or more photos. You can switch locations to add another batch before saving. For a room photo, choose the piece that should receive new items or leave it view-only. A drawer or shelf can also receive photos directly in **Photos & belongings** when its surface is selected. Removing the storage space keeps its photos with the furniture.
+
+### Scan on this device
+
+Choose a destination for the items and open **Photo assistant**. **Scan photos** runs a small object detector in your browser. The detector loads only when you start a scan. It processes one image at a time and stops when finished, canceled or after 100 suggestions. The model and runtime come from the same server as Furnis. Photos stay on this device during a local scan.
+
+For a size estimate, put an overhead photo first, with the front edge of the surface at the bottom. Open **Estimate sizes from a top-down photo** before scanning. Tap two opposite corners of the measured surface, or choose **Use full photo** if it fills the picture. Furnis scales the width, depth and position of objects fully inside that rectangle. Perspective, protruding parts and camera tilt can distort the estimate. Height, objects outside the rectangle and additional views use preset dimensions.
+
+Check the cropped previews before adding anything. Repeated names already in the inventory, low confidence detections and similar objects across views start unchecked. Matching uses the object category and sampled color. It can miss a repeat under different lighting or flag two identical objects. **Edit details** lets you correct the name, 3D shape, measurements, material and color. Confirm with **Add selected**, then save the draft.
+
+The detector recognizes a limited set of common objects including laptops, phones, books, cups and plants. Some objects use a box as their starting shape. The scanner samples color near each object's center. For materials and unusual objects, use a vision agent or enter the details yourself.
+
+### Use a vision agent
+
+With a [live MCP connection](mcp.md#live-photo-review), open **Photo assistant** and choose **Share with local agent**. Ask your agent to inspect the photos. Check its suggestions in the dialog and choose **Add selected**. Choose **Save changes** to keep the draft, or **Cancel** to discard it. Sharing one location excludes photos from other locations and individual belongings.
+
+### Use a file instead
+
 Open **Photo assistant** in the inventory and choose **Export for agent**. This shares one piece of furniture, its measurements, its belongings and their linked photos. Follow the [MCP setup guide](mcp.md) to have a vision agent inspect the photos and save a suggestions file. Furnis does not upload photos automatically. Your agent may send them to its provider.
 
 Choose **Import suggestions** on the same piece. Low-confidence guesses and repeated names start unchecked. Select the objects you recognize and choose **Add selected**. The editor uses simple 3D shapes and approximate measurements. If an object has no free space on top, it goes **Inside**. Adjust the draft and choose **Save inventory** to keep it.

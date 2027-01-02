@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { serveLivePhotos } from "./live-photos.ts";
 import { readBackup } from "./read-backup.ts";
 import { writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -26,6 +27,7 @@ const suggestedItem = z.strictObject({
   z: coordinate,
   angle: z.number().min(-2 * Math.PI).max(2 * Math.PI).optional(),
   color: z.string().regex(/^#[a-fA-F0-9]{6}$/).optional(),
+  material: z.string().trim().min(1).max(60).optional(),
   note: z.string().max(300).optional(),
 });
 
@@ -87,7 +89,7 @@ async function start(path: string) {
     });
 
     server.registerTool("propose_items", {
-      description: "Save new visible belongings for one piece as a separate review file. Skip items already inventoried. Use meters and radians. Relative to the center of the unrotated top, x points right, z down, positive angles counterclockwise. Omit both x and z for automatic placement. Explain uncertain guesses in note.",
+      description: "Save new visible belongings for one piece as a separate review file. Compare angles and suggest each physical item only once. Skip items already inventoried. Estimate color, shape, material when identifiable, and dimensions using the measured surface. Use meters and radians. Relative to the center of the unrotated top, x points right, z down, positive angles counterclockwise. Omit both x and z for automatic placement. Explain uncertain guesses in note.",
       inputSchema: z.strictObject({
         furnitureId: z.string().min(1),
         items: z.array(suggestedItem).min(1).max(100),
@@ -147,11 +149,12 @@ async function start(path: string) {
 
 if (import.meta.main) {
   if (Bun.argv.length !== 3) {
-    console.error("Usage: bun run mcp <furnis-export.json>");
+    console.error("Usage: bun run mcp --live | <furnis-export.json>");
     process.exitCode = 1;
   } else {
     try {
-      await start(resolve(Bun.argv[2]));
+      if (Bun.argv[2] === "--live") serveLivePhotos(suggestedItem);
+      else await start(resolve(Bun.argv[2]));
     } catch (error) {
       console.error(error instanceof SyntaxError ? "Invalid Furnis JSON." : String(error));
       process.exitCode = 1;

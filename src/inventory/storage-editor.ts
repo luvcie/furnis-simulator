@@ -23,7 +23,7 @@ export function mountStorage(
           <label>Type<select name="opening"><option value="top">Drawer</option><option value="front">Closet / shelf</option></select></label></div>
         <div class="inv-fields">${axes.map(axis => `<label>${axis[0].toUpperCase() + axis.slice(1)} (${unit})<input name="${axis}" inputmode="decimal" required></label>`).join("")}</div>
         <p role="alert"></p>
-        ${space ? '<p>Removing this space keeps its items in the general Inside location.</p>' : ""}
+        ${space ? '<p>Removing this space moves its items to Inside and keeps its photos with the furniture.</p>' : ""}
       </form>
       <footer>${space ? '<button class="danger">Remove space</button>' : ""}
         <button class="secondary">Cancel</button><button class="pine" form="space-form">${space ? "Update" : "Add"} space</button></footer>`;

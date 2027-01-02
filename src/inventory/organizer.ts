@@ -354,6 +354,7 @@ export function openOrganizer(
     const snapshot = agentSnapshot(mapId, piece);
     const reference = snapshot.furniture[0];
     delete reference.photoIds;
+    for (const space of reference.compartments ?? []) delete space.photoIds;
     for (const item of reference.belongings ?? []) delete item.photoIds;
     downloadJson(new Blob([JSON.stringify(snapshot)], { type: "application/json" }), "furnis-layout-reference.json");
   };

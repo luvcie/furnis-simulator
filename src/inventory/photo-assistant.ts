@@ -4,19 +4,24 @@ import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from 
 import type { UnitSystem } from "../maps/units.ts";
 import { exportApartmentFile } from "../photos/backup.ts";
 import { agentSnapshot, parseSuggestions, proposedBelongings, type Suggestion } from "./suggestions.ts";
-import { presets } from "./presets.ts";
+import { mountLiveShare, type PhotoSource } from "../photos/live.ts";
+import { mountScan } from "../photos/scan.ts";
+import type { Detection } from "../photos/detection.ts";
+import { reviewCandidates } from "./suggestion-review.ts";
 
 export function openPhotoAssistant(
   parent: HTMLDialogElement,
   mapId: string,
-  draft: MapFurnitureItem,
+  draft: MapFurnitureItem | undefined,
   units: UnitSystem,
   add: (items: Belonging[]) => void,
+  source: PhotoSource,
+  allowFiles = true,
 ) {
-  const snapshot = agentSnapshot(mapId, draft);
-  const photoCount = new Set(photoReferences(snapshot).flatMap(entry => entry.photoIds!)).size;
-  const existing = draft.belongings ?? [];
-  const { width, depth, round, supportsTop } = furnitureSurface(draft);
+  const snapshot = allowFiles && draft ? agentSnapshot(mapId, draft) : undefined;
+  const photoCount = snapshot ? new Set(photoReferences(snapshot).flatMap(entry => entry.photoIds!)).size : 0;
+  const existing = draft?.belongings ?? [];
+
   const dialog = document.createElement("dialog");
   dialog.className = "photo-assistant";
   dialog.setAttribute("aria-labelledby", "assistant-title");
@@ -26,22 +31,21 @@ export function openPhotoAssistant(
       <button class="icon" aria-label="Close photo assistant">✕</button>
     </header>
     <div class="assistant-body">
-      <section>
-        <h3>1. Share with a vision agent</h3>
-        <p id="assistant-description"></p>
-        <button class="secondary" id="assistant-export">Export for agent</button>
-        <details><summary>How to get suggestions</summary>
-          <p>Connect the Furnis MCP server to a vision agent using this file. Ask it to inspect the photos and propose items. The agent may send photos to its provider.</p>
-          <code>bun run mcp "/path/to/reference.json"</code>
-          <p>Only share photos you are comfortable sending. Furnis makes no upload itself.</p>
-        </details>
-      </section>
-      <section>
-        <h3>2. Review suggestions</h3>
-        <p>Choose the agent’s .suggestions.json file. You can adjust any item before saving your inventory.</p>
-        <input type="file" hidden accept=".json,application/json" aria-label="Suggestions file">
-        <button class="secondary" id="assistant-import">Import suggestions</button>
+      <section id="assistant-scan" hidden></section>
+      <section id="assistant-review" hidden>
+        <h3>Review suggestions</h3>
+        <p>Check shapes, colors and measurements. Uncertain matches and possible duplicates start unchecked.</p>
         <div class="suggestion-list"></div>
+      </section>
+      <section id="live-share"></section>
+      <section id="assistant-files">
+        <h3>Use files instead</h3>
+        <p id="assistant-description"></p>
+        <div class="inv-line">
+          <button class="secondary" id="assistant-export">Export for agent</button>
+          <button class="secondary" id="assistant-import">Import suggestions</button>
+        </div>
+        <input type="file" hidden accept=".json,application/json" aria-label="Suggestions file">
       </section>
     </div>
     <footer>
@@ -49,17 +53,20 @@ export function openPhotoAssistant(
       <button class="pine" id="assistant-add" disabled>Add selected</button>
     </footer>`;
   const find = <T extends HTMLElement = HTMLElement>(key: string) => dialog.querySelector<T>(key)!;
-  const status = find('[role="status"]');
+  const status = find('footer [role="status"]');
   const list = find(".suggestion-list");
   const input = find<HTMLInputElement>("input");
   const download = find<HTMLButtonElement>("#assistant-export");
   const apply = find<HTMLButtonElement>("#assistant-add");
-  const name = furnitureLabel(draft);
+  const name = draft ? furnitureLabel(draft) : "";
+  find("#assistant-files").hidden = !snapshot;
+  find("footer").hidden = !draft;
   find("#assistant-description").textContent = photoCount
-    ? `Download a private file with ${name}, its measurements, belongings and ${photoCount} photo${photoCount === 1 ? "" : "s"}. Other furniture, room layouts and 3D models stay out.`
+    ? `Download a private file with ${name}, its measurements, storage, belongings and ${photoCount} photo${photoCount === 1 ? "" : "s"}. Other furniture, room layouts and 3D models stay out.`
     : `Add a photo of ${name} or one of its items in the inventory to enable export.`;
   download.disabled = !photoCount;
   download.onclick = async () => {
+    if (!snapshot) return;
     download.disabled = true;
     try {
       const file = await exportApartmentFile(snapshot, true, false);
@@ -72,50 +79,27 @@ export function openPhotoAssistant(
     }
   };
 
-  let choices: { check: HTMLInputElement; item: Suggestion }[] = [];
-  const checked = () => choices.filter(choice => choice.check.checked).map(choice => choice.item);
+  let review: ReturnType<typeof reviewCandidates> | undefined;
   function refresh() {
-    const count = checked().length;
+    const count = review?.checked().length ?? 0;
     const remaining = MAX_BELONGINGS_PER_PIECE - existing.length;
     apply.disabled = count === 0 || count > remaining;
     apply.textContent = count ? `Add selected (${count})` : "Add selected";
-    status.textContent = count > remaining ? `Room for ${remaining} more items.` :
-      "Check uncertain items and possible duplicates before adding.";
+    status.textContent = count > remaining ? `Room for ${remaining} more items.` : "";
   }
-
-  function show(items: Suggestion[]) {
-    const labels = new Set(existing.map(entry => entry.label.toLowerCase()));
-    choices = items.map(item => {
-      const duplicate = labels.has(item.label.toLowerCase());
-      labels.add(item.label.toLowerCase());
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = item.confidence !== "low" && !duplicate;
-      check.onchange = refresh;
-      const row = document.createElement("label");
-      const content = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = item.label;
-      const detail = document.createElement("p");
-      const size = { ...presets[item.kind], ...item };
-      const dimensions = [size.width, size.depth, size.height].map(n =>
-        Number((n / (units === "metric" ? 0.01 : 0.0254)).toFixed(2)));
-      detail.textContent = `${presets[item.kind].label} · ≈ ${dimensions.join(" × ")} ${units === "metric" ? "cm" : "in"}`;
-      const confidence = document.createElement("small");
-      confidence.textContent = `${item.confidence} confidence${duplicate ? " · possible duplicate" : ""}`;
-      if (item.confidence === "low" || duplicate) confidence.className = "uncertain";
-      content.append(title, detail, confidence);
-      if (item.note) {
-        const note = document.createElement("p");
-        note.textContent = item.note;
-        content.append(note);
-      }
-      row.append(check, content);
-      list.append(row);
-      return { check, item };
-    });
+  function reset() {
+    review?.dispose();
+    review = undefined;
+    find("#assistant-review").hidden = true;
     refresh();
-    choices[0]?.check.focus();
+  }
+  function show(items: Suggestion[], detections?: Detection[]) {
+    reset();
+    find("#assistant-review").hidden = false;
+    review = reviewCandidates(list, items, existing, units, refresh, detections);
+    refresh();
+    list.querySelector("input")?.focus({ preventScroll: true });
+    find("#assistant-review").scrollIntoView({ block: "start" });
   }
 
   find("#assistant-import").onclick = () => input.click();
@@ -123,13 +107,10 @@ export function openPhotoAssistant(
   input.onchange = async () => {
     const file = input.files?.[0];
     input.value = "";
-    if (!file) return;
+    if (!file || !draft) return;
     const revision = ++importRevision;
-    list.replaceChildren();
+    reset();
     status.textContent = "Reading suggestions…";
-    choices = [];
-    apply.disabled = true;
-    apply.textContent = "Add selected";
     try {
       if (file.size > 512 * 1024) throw new Error("Choose a suggestions file smaller than 512 KB.");
       const suggestions = parseSuggestions(JSON.parse(await file.text()));
@@ -144,13 +125,46 @@ export function openPhotoAssistant(
     }
   };
   apply.onclick = () => {
-    const items = checked();
-    if (!items.length || items.length + existing.length > MAX_BELONGINGS_PER_PIECE) return;
-    add(proposedBelongings(items, existing, supportsTop ? width : 0, depth, round));
-    dialog.close();
+    if (!review?.validate()) return;
+    const items = review.checked();
+    if (!draft || !items.length || items.length + existing.length > MAX_BELONGINGS_PER_PIECE) return;
+    const { width, depth, round, supportsTop } = furnitureSurface(draft);
+    add(proposedBelongings(items, existing, supportsTop ? width : 0, depth, round, source.space));
+    close();
   };
-  find("header button").onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
+  find("header button").onclick = () => close();
+  const scan = find("#assistant-scan");
+  const live = find("#live-share");
+  function busy(value: boolean) {
+    find<HTMLButtonElement>("#assistant-import").disabled = value;
+    if (value) {
+      importRevision++;
+      reset();
+    }
+  }
+  const disconnect = mountLiveShare(live, mapId, source, draft, show, sharing => {
+    scan.inert = sharing;
+    busy(sharing);
+  });
+  let stopScan: (() => void) | undefined;
+  if (draft && source.photoIds.length && (source.space || furnitureSurface(draft).supportsTop)) {
+    scan.hidden = false;
+    stopScan = mountScan(scan, mapId, source, source.space ?? furnitureSurface(draft), scanning => {
+      live.inert = scanning;
+      busy(scanning);
+    }, results => show(results.map(result => result.item), results));
+  }
+  function close() {
+    stopScan?.();
+    review?.dispose();
+    disconnect();
+    dialog.onclose = null;
+    dialog.close();
+    dialog.remove();
+  }
+  dialog.oncancel = close;
+  dialog.onclose = close;
   parent.append(dialog);
   dialog.showModal();
+  return close;
 }

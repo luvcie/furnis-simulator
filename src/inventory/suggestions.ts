@@ -1,5 +1,5 @@
-import { belongingKinds, createBlankMap, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
-import { addFromPreset } from "./presets.ts";
+import { belongingKinds, createBlankMap, type Belonging, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
+import { addFromPreset, placeInSpace } from "./presets.ts";
 
 export interface Suggestion {
   label: string;
@@ -12,6 +12,7 @@ export interface Suggestion {
   z?: number;
   angle?: number;
   color?: string;
+  material?: string;
   note?: string;
 }
 
@@ -39,6 +40,10 @@ export function parseSuggestions(raw: unknown): Suggestions {
     if (entry.note !== undefined) {
       if (typeof entry.note !== "string" || entry.note.length > 300) throw invalid("the note");
       result.note = entry.note.trim();
+    }
+    if (entry.material !== undefined) {
+      if (typeof entry.material !== "string" || entry.material.length > 60) throw invalid("the material");
+      if (entry.material.trim()) result.material = entry.material.trim();
     }
     if (entry.color !== undefined) {
       if (typeof entry.color !== "string" || !/^#[a-f0-9]{6}$/i.test(entry.color)) throw invalid("the color");
@@ -71,12 +76,19 @@ export function agentSnapshot(mapId: string, item: MapFurnitureItem) {
 }
 
 export function proposedBelongings(
-  suggestions: Suggestion[], existing: Belonging[], width: number, depth: number, round = false,
+  suggestions: Suggestion[], existing: Belonging[], width: number, depth: number, round = false, space?: Compartment,
 ) {
   const placed = [...existing];
   return suggestions.map(suggestion => {
     const { note, confidence, kind, ...properties } = suggestion;
-    const item = addFromPreset(kind, placed, width, depth, round, properties);
+    const item = addFromPreset(kind, placed, space ? 0 : width, depth, round, properties);
+    if (space) {
+      if (suggestion.x !== undefined && suggestion.z !== undefined) {
+        item.x = suggestion.x;
+        item.z = suggestion.z;
+      }
+      placeInSpace(item, space, placed, suggestion.x !== undefined);
+    }
     placed.push(item);
     return item;
   });

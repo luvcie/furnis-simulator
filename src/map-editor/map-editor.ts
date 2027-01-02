@@ -5,6 +5,7 @@ import { attachmentIds, furnitureLabel } from "../maps/belongings.ts";
 import { deleteModels } from "../models/storage.ts";
 import { exportPlan } from "./export.ts";
 import { importApartmentFile } from "../photos/backup.ts";
+import { openPhotoLibrary } from "../photos/library.ts";
 import { deletePhotos } from "../photos/storage.ts";
 import { createFurniture, hitFurniture, renderFurnitureInspector, renderFurnitureList } from "./furniture.ts";
 import { finishPalettes } from "../design/finishes.ts";
@@ -168,6 +169,10 @@ export function mountMapEditor(
           <button type="button" class="me-tool" data-tool="furnish" title="Place furniture and add belongings (B)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v4H3zM5 10v10m14-10v10M5 15h6v-5"/></svg>
             <span>Furnish</span><kbd>B</kbd>
+          </button>
+          <button type="button" class="me-tool" id="me-photos" title="Attach photos to rooms, furniture and storage">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m3 17 4-3 3 2 5-5 6 6"/></svg>
+            <span>Photos</span>
           </button>
           <button type="button" class="me-tool" data-tool="measure" title="Measure distance (M)">
             <span class="me-tool-icon">📏</span><span>Ruler</span><kbd>M</kbd>
@@ -1529,6 +1534,21 @@ export function mountMapEditor(
     if (!await writer.flush() && canvas.isConnected) await persist();
     return await writer.flush() && canvas.isConnected;
   }
+
+  container.querySelector<HTMLButtonElement>("#me-photos")!.onclick = () => {
+    if (!map.rooms.length && !map.furniture.length) {
+      showToast("Draw a room or add furniture before attaching photos.");
+      return;
+    }
+    importRevision++;
+    closeInventory = openPhotoLibrary(map, unit, { roomId: selectedRoomId, pieceId: selectedFurnitureId }, draft => {
+      pushUndo();
+      map.rooms = draft.rooms;
+      map.furniture = draft.furniture;
+      commitChange(false);
+      showToast("Photo changes added to the plan.");
+    });
+  };
 
   // Wire toolbar buttons
   container.querySelector<HTMLButtonElement>("#me-back")!.onclick = async () => {

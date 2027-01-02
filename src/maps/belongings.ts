@@ -34,18 +34,22 @@ function inventoryEntries(map: Pick<ApartmentMap, "furniture">) {
   return map.furniture.flatMap(piece => [piece, ...(piece.belongings ?? [])]);
 }
 
-export function photoReferences(map: ApartmentMap) {
-  return inventoryEntries(map).filter(entry => entry.photoIds?.length);
+type PhotoMap = Pick<ApartmentMap, "furniture"> & Partial<Pick<ApartmentMap, "rooms">>;
+
+export function photoReferences(map: PhotoMap): { photoIds?: string[] }[] {
+  return [...(map.rooms ?? []), ...map.furniture.flatMap(piece =>
+    [piece, ...(piece.compartments ?? []), ...(piece.belongings ?? [])]
+  )].filter(entry => entry.photoIds?.length);
 }
 
 export function modelReferences(map: ApartmentMap) {
   return inventoryEntries(map).filter(entry => entry.modelId);
 }
 
-export function attachmentIds(map: Pick<ApartmentMap, "furniture">) {
+export function attachmentIds(map: PhotoMap) {
   const ids = { photos: new Set<string>(), models: new Set<string>() };
+  for (const entry of photoReferences(map)) for (const id of entry.photoIds!) ids.photos.add(id);
   for (const entry of inventoryEntries(map)) {
-    entry.photoIds?.forEach(id => ids.photos.add(id));
     if (entry.modelId) ids.models.add(entry.modelId);
   }
   return ids;

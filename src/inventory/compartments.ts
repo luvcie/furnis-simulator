@@ -13,6 +13,8 @@ export function locationLabel(piece: MapFurnitureItem, item: Belonging) {
 }
 
 export function removeCompartment(piece: MapFurnitureItem, id: string) {
+  const photos = piece.compartments?.find(space => space.id === id)?.photoIds;
+  if (photos?.length) piece.photoIds = [...new Set([...(piece.photoIds ?? []), ...photos])];
   piece.compartments = piece.compartments?.filter(space => space.id !== id);
   for (const item of piece.belongings ?? []) {
     if (item.compartmentId === id) delete item.compartmentId;

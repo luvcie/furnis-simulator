@@ -91,5 +91,6 @@ function apartmentViewers(): Plugin {
 
 export default defineConfig({
   server: { host: "127.0.0.1", port: Number(process.env.PORT ?? 8765) },
+  optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
   plugins: [apartmentViewers()],
 });

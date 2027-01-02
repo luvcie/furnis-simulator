@@ -1,8 +1,36 @@
 # Furnis inventory over MCP
 
-Use a vision-capable agent to suggest belongings from desk photos. The agent identifies the objects. The local MCP server reads one export and saves suggestions for you to review.
+A vision agent can review a live selection in Furnis or work from an exported file. Both workflows require your approval before adding items.
 
-## Share one piece of furniture
+## Live photo review
+
+Run `bun install` in the project directory. Configure your vision agent to start this stdio MCP server on the same computer as the browser. Replace the example path with the absolute path to the script. Use the full path to Bun if your client needs it.
+
+```json
+{
+  "mcpServers": {
+    "furnis-photos": {
+      "command": "bun",
+      "args": ["/path/to/furnis_simulator/scripts/mcp.ts", "--live"]
+    }
+  }
+}
+```
+
+1. Start Furnis with `bun run dev`. In a custom floor plan, open **Photos**, choose a room, piece of furniture, drawer or shelf and drop in your photos. For a room, choose a piece under **Suggest items for** or leave the session view-only.
+2. Open **Photo assistant** and choose **Share with local agent**. Keep the dialog open. You can also start from **Photos & belongings** in the inventory. There the selected surface determines which photos are shared.
+3. Ask the agent to “Use get_photo_context, inspect each image with read_photo and propose_items for objects missing from this surface. Flag uncertain guesses and avoid duplicates across angles.”
+4. Review the suggestions in Furnis. Choose **Add selected**, then **Save changes** or **Save inventory**. Canceling the draft discards the additions.
+
+The server listens on `127.0.0.1:8766` and accepts a single share from `http://127.0.0.1:8765` or `http://localhost:8765`. For a custom app port, set the same `PORT` environment variable in Vite and the MCP client. Start only one live server at a time. Use this on a trusted machine and make sure your agent started the server before sharing.
+
+- `get_photo_context` returns the location, photo count and a temporary session ID. An optional destination includes surface measurements in meters and existing item names. Room geometry, unrelated locations, local attachment IDs and models stay in the browser.
+- `read_photo` takes the session ID and a one-based photo number. Request one image at a time. The agent may send photos and labels to its provider.
+- `propose_items` takes the session ID and 1 to 100 items using the item fields below. The browser checks the batch and presents it for review. Storage placement is automatic. A view-only session cannot receive proposals.
+
+**Stop sharing**, closing the dialog, a successful proposal or the 15-minute timeout ends access. This cannot recall data already read by an agent. The live workflow creates no JSON files. Layout and transfer proposals still use the export workflow below.
+
+## Share one piece of furniture by file
 
 1. Select the piece in your custom floor plan and open **Photos & belongings**.
 2. Add furniture photos. A shot from above showing the corners helps with placement. Check the dimensions and remove any private photos you want to keep out of the export.
@@ -10,7 +38,7 @@ Use a vision-capable agent to suggest belongings from desk photos. The agent ide
 
 Keep this export outside the repository. The server runs locally and makes no network requests. Your MCP client may send the photos and inventory it reads to the model provider. A full apartment backup gives the client access to every piece and its attached photos. Prefer the single-piece export.
 
-## Connect a vision agent
+## Connect a vision agent to an export
 
 Run `bun install` in the project directory. Configure your MCP client to launch the server over stdio. Replace both example paths with absolute paths on your machine. If your client cannot find Bun, use the absolute path printed by `command -v bun` for the command.
 
@@ -61,7 +89,7 @@ Furnis checks the final contents of each destination, allowing swaps between dra
 
 Furnis checks both ends of each move against the export. It removes outgoing items from the draft before finding space for incoming ones, so full drawers can swap contents. If any move fails, the whole proposal is rejected. A changed inventory may require a fresh export. The proposal contains details about the affected pieces and their contents.
 
-## Tool contract
+## File mode tool contract
 
 | Tool | Input and output |
 | --- | --- |
@@ -88,10 +116,11 @@ Furnis checks both ends of each move against the export. It removes outgoing ite
       "z": -0.15,
       "angle": 0,
       "color": "#36547c",
+      "material": "Ceramic",
       "note": "The handle is partly hidden, so the width is approximate."
     }
   ]
 }
 ```
 
-Each item needs a label, a kind (`box`, `book`, `mug`, `laptop`, `keyboard`, `bottle`, `plant` or `phone`) and confidence (`low`, `medium` or `high`). Omitted measurements use the preset defaults. Measurements are in meters. The origin is the center of the unrotated top, with positive x pointing right and positive z pointing down. Give both coordinates or omit both for automatic placement. Positive angles rotate counterclockwise in radians.
+Each item needs a label, a kind (`box`, `book`, `mug`, `laptop`, `keyboard`, `bottle`, `plant` or `phone`) and confidence (`low`, `medium` or `high`). The optional material field accepts up to 60 characters. Leave it out if the material is unclear. Compare angles before suggesting an item twice. Omitted measurements use the preset defaults. Measurements are in meters. The origin is the center of the unrotated top, with positive x pointing right and positive z pointing down. Give both coordinates or omit both for automatic placement. Positive angles rotate counterclockwise in radians.
