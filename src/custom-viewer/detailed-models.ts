@@ -12,6 +12,8 @@ type Dimensions = { width: number; height: number; depth: number };
 const budget = { bytes: 48 * 1024 * 1024, pixels: 16 * 1024 * 1024, draws: 192, triangles: 400_000 };
 
 export class ApartmentModels {
+  constructor(private readonly previewVisible?: ReadonlySet<Belonging>) {}
+
   private cache = new Map<string, Model | null>();
   private placements = new WeakMap<Target, Model>();
   private used = { bytes: 0, pixels: 0, draws: 0, triangles: 0 };
@@ -28,7 +30,8 @@ export class ApartmentModels {
   ) {
     const used = this.used;
     for (const piece of pieces) {
-      const targets: Target[] = [piece, ...(piece.belongings ?? []).filter(entry => entry.location === "top")];
+      const targets: Target[] = [piece, ...(piece.belongings ?? []).filter(entry =>
+        entry.location === "top" || this.previewVisible?.has(entry))];
       let changed = false;
       for (const target of targets) {
         if (this.disposed) return;

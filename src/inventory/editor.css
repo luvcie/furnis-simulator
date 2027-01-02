@@ -519,3 +519,71 @@
 #space-form [role="alert"]:empty {
   display: none;
 }
+
+.layout-preview {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: none;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+}
+.layout-preview > .secondary {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#inv-piece {
+  color: var(--green);
+  font: 23px/1.2 Georgia, serif;
+  max-width: 100%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#inv-piece option, #inv-piece optgroup {
+  font: 14px system-ui, sans-serif;
+}
+#inv-room {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#inv-transfer {
+  margin-left: auto;
+  padding: 5px 10px;
+}
+.inv-transfer .inv-board {
+  width: min(100%, calc(170px * var(--aspect)));
+  overflow: hidden;
+}
+.inv-transfer .inv-board, .inv-transfer .inv-object {
+  cursor: default;
+}
+.inv-transfer .inv-object:not(.incoming) {
+  opacity: 0.4;
+}
+.inv-transfer .incoming {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+.org-transfers summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+.org-transfers p, .org-transfers li {
+  margin: 6px 0 10px;
+}
+.org-transfers ol {
+  padding-left: 20px;
+}
+.org-transfers [role=alert] {
+  color: #963f20;
+}

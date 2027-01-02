@@ -247,3 +247,83 @@
   color: var(--muted);
   text-align: center;
 }
+
+.cv-preview #cv-canvas {
+  touch-action: none;
+}
+.cv-comparison {
+  position: absolute;
+  z-index: 4;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 20px;
+  padding: 10px 12px 10px 18px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  max-width: calc(100% - 24px);
+}
+.cv-comparison-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.cv-comparison-label small {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cv-comparison strong {
+  max-width: 28vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: normal 19px/1.1 Georgia, serif;
+  color: var(--green);
+}
+.cv-comparison .cv-seg {
+  background: var(--wash);
+  border: none;
+}
+.cv-comparison button {
+  padding: 9px 14px;
+}
+.cv-preview .cv-hints {
+  bottom: 97px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 28px);
+}
+.cv-preview .cv-select {
+  max-width: min(250px, 42vw);
+}
+@media (max-width: 680px) {
+  .cv-preview .cv-topbar {
+    gap: 4px;
+    inset: 8px 8px auto;
+  }
+  .cv-preview .cv-btn, .cv-preview .cv-seg button {
+    font-size: 11px;
+    padding: 7px;
+  }
+  .cv-preview .cv-seg, .cv-preview .cv-glass {
+    min-width: 0;
+  }
+  .cv-preview .cv-spacer, .cv-preview #cv-hint-text {
+    display: none;
+  }
+  .cv-comparison {
+    gap: 10px;
+    bottom: 12px;
+    width: max-content;
+    padding: 8px 10px;
+  }
+  .cv-comparison-label small {
+    font-size: 9px;
+  }
+  .cv-comparison strong {
+    font-size: 16px;
+  }
+}

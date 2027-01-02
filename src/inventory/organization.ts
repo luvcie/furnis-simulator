@@ -1,6 +1,7 @@
+import { placeInSpace } from "./presets.ts";
 import { storageUsage } from "./compartments.ts";
 import { fitsSurface, furnitureSurface, halfExtents, surfaceCoverage } from "../maps/belongings.ts";
-import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
+import { MAX_BELONGINGS_PER_PIECE, type Belonging, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
 
 // Test both pairs of axes. Touching edges are fine, including on rotated objects.
 function separated(a: Belonging, b: Belonging) {
@@ -11,7 +12,7 @@ function separated(a: Belonging, b: Belonging) {
     Math.abs(dx * s + dz * c) + 1e-8 >= (a.depth + b.width * sin + b.depth * cos) / 2;
 }
 
-function countOverlaps(top: Belonging[]) {
+export function countOverlaps(top: Belonging[]) {
   let pairs = 0;
   for (let i = 0; i < top.length; i++) {
     for (let j = 0; j < i; j++) {
@@ -79,7 +80,7 @@ export function clearFront(piece: MapFurnitureItem) {
 }
 
 export type LayoutMove = { id: string; reason: string } & (
-  { location: "inside"; compartmentId?: string } | { location: "top"; x: number; z: number; angle: number }
+  { location: "inside"; compartmentId?: string; x?: number; z?: number; angle?: number } | { location: "top"; x: number; z: number; angle: number }
 );
 
 // The agent sees a snapshot. Refuse to apply its plan to a different or subsequently edited surface.
@@ -108,6 +109,7 @@ export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureIte
   const byId = new Map(items.map(item => [item.id, item]));
   const reasons = new Map<string, string>();
   const destinations = new Set<string>();
+  const autoPlace = new Map<Belonging, Compartment>();
   for (const move of data.moves) {
     const item = byId.get(move?.id);
     if (!item || reasons.has(item.id)) throw new Error("Unknown or repeated item in layout.");
@@ -116,11 +118,23 @@ export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureIte
     delete item.compartmentId;
     if (move.location === "inside") {
       item.location = "inside";
+      const positioned = move.x !== undefined || move.z !== undefined || move.angle !== undefined;
       if (move.compartmentId !== undefined) {
-        if (!piece.compartments?.some(space => space.id === move.compartmentId)) throw new Error("Unknown storage space.");
-        item.compartmentId = move.compartmentId;
-        destinations.add(move.compartmentId);
-      }
+        const space = piece.compartments?.find(space => space.id === move.compartmentId);
+        if (!space) throw new Error("Unknown storage space.");
+        destinations.add(space.id);
+        if (positioned) {
+          const { x, z, angle } = move;
+          if (x === undefined || z === undefined || angle === undefined ||
+              ![x, z, angle].every(Number.isFinite) || Math.abs(angle) > Math.PI * 2) {
+            throw new Error("Specify x, z and angle for a storage position.");
+          }
+          Object.assign(item, { compartmentId: space.id, x, z, angle });
+          if (!fitsSurface(item, space.width, space.depth)) throw new Error(`${item.label} would be outside ${space.label}.`);
+        } else {
+          autoPlace.set(item, space);
+        }
+      } else if (positioned) throw new Error("Choose a measured space for storage coordinates.");
     } else if (move.location === "top" && supportsTop && [move.x, move.z, move.angle].every(Number.isFinite) &&
         Math.abs(move.angle) <= Math.PI * 2) {
       item.location = "top";
@@ -132,11 +146,18 @@ export function reviewLayout(raw: unknown, mapId: string, piece: MapFurnitureIte
       throw new Error("Invalid location, coordinates or rotation.");
     }
   }
+  // Reserve explicit positions first so swaps never collide with items about to move away.
+  for (const [item, space] of autoPlace) placeInSpace(item, space, items);
   // Check final contents, allowing two items to swap full drawers in a single proposal.
   for (const space of storageUsage(piece, items)) {
     if (!destinations.has(space.id)) continue;
     if (space.oversized) throw new Error(`An item is too large for ${space.label}.`);
     if (space.overCapacity) throw new Error(`${space.label} would be over capacity.`);
+    const contents = items.filter(item => item.compartmentId === space.id);
+    if (contents.some(item => !fitsSurface(item, space.width, space.depth))) {
+      throw new Error(`Adjust item rotations to fit inside ${space.label}.`);
+    }
+    if (countOverlaps(contents)) throw new Error(`Items would overlap in ${space.label}. Try different positions.`);
   }
   if (countOverlaps(items.filter(item => item.location === "top"))) throw new Error("The proposed layout still has overlapping items.");
   return { items, reasons };

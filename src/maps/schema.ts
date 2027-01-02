@@ -40,6 +40,7 @@ export const belongingKinds = ["box", "book", "mug", "laptop", "keyboard", "bott
 export const MAX_COMPARTMENTS = 32;
 
 export interface Compartment {
+  opening?: "top" | "front";
   id: string;
   label: string;
   /** Measured interior dimensions in meters, independent of the furniture's visual scale. */
@@ -54,7 +55,7 @@ export interface Belonging {
   kind: (typeof belongingKinds)[number];
   location: "top" | "inside";
   compartmentId?: string;
-  /** Center on the furniture surface, in meters. Rotation around Y in radians. */
+  /** Center on the furniture surface or measured storage floor, in meters. Rotation around Y in radians. */
   x: number;
   z: number;
   angle: number;
@@ -307,11 +308,15 @@ function normalizeCompartments(entries: unknown[]) {
   for (const entry of entries) {
     if (spaces.length === MAX_COMPARTMENTS) break;
     if (!entry || typeof entry !== "object") continue;
-    const { id, label, width, depth, height } = entry as Compartment;
+    const { id, label, width, depth, height, opening } = entry as Compartment;
     if (typeof id !== "string" || !id.trim() || id.length > 120 || spaces.some(space => space.id === id) ||
         ![width, depth, height].every(n => Number.isFinite(n) && n >= 0.001 && n <= 10)) continue;
     const normalized = normalizeCompartmentLabel(label, spaces);
-    if (normalized) spaces.push({ id, label: normalized, width, depth, height });
+    if (normalized) {
+      const space: Compartment = { id, label: normalized, width, depth, height };
+      if (opening === "top" || opening === "front") space.opening = opening;
+      spaces.push(space);
+    }
   }
   return spaces;
 }
@@ -341,8 +346,10 @@ function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belon
       photoIds: normalizePhotoIds(raw.photoIds),
       modelId: isAssetId(raw.modelId) ? raw.modelId : undefined,
     };
-    if (item.location === "inside" && piece.compartments?.some(space => space.id === raw.compartmentId)) {
-      item.compartmentId = raw.compartmentId;
+    const space = piece.compartments?.find(space => space.id === raw.compartmentId);
+    if (item.location === "inside" && space) {
+      item.compartmentId = space.id;
+      constrainToSurface(item, space.width, space.depth);
     }
     if (item.location === "top") {
       constrainToSurface(item, width, depth, round);

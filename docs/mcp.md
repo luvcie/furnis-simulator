@@ -48,15 +48,27 @@ Try this request with your own priorities.
 
 Choose **Import layout** on the same piece and select the new `.layout.json` file next to the reference. Review the moves before applying them to the draft. The local server and the app both check that items still exist, stay within the surface and avoid overlaps. If the inventory has changed, make a fresh export. Keep the proposal private because it also contains inventory details.
 
-For a named drawer or shelf, use `location: "inside"` and the matching `compartmentId` from the piece’s `compartments` list. Omitting the ID assigns general **Inside** storage. A proposal can swap objects between two full drawers. Furnis checks the final contents of each destination for excessive volume and oversized items. It estimates upright fit and allows a 90° turn. Check the actual arrangement before moving anything.
+For a named drawer or shelf, use `location: "inside"` and the matching `compartmentId` from the piece’s `compartments` list. Omitting the ID assigns general **Inside** storage. For a specific position, include `x`, `z` and `angle` together. The origin is the center of the storage floor, with positive x to the right, positive z toward the front and angles in radians. Omit all three to let Furnis look for a free position, including a quarter turn if necessary.
+
+Furnis checks the final contents of each destination, allowing swaps between drawers. It rejects overlaps, items outside the floor, excessive height and excess volume. Automatic placement searches a grid and can miss tight fits. You can propose exact positions instead. Choose **Compare storage in 3D** to review each drawer or closet shelf before applying the moves.
+
+## Move items between pieces
+
+1. Choose **Export** in the floor plan. Leave photos and 3D models unchecked for an inventory-only review. The local export still includes the floor plan. The agent can read room names, furniture and belongings across the apartment. Keep the file private.
+2. Point Furnis MCP at that apartment export and restart the server. Ask the agent to call `list_furniture` followed by `propose_transfers`. For example, “Move spare chargers from my living room desk to the bedroom drawer. Leave the phone on the desk. Explain each move.”
+3. In the floor plan, open **Search & review clutter** → **Review moves between rooms** → **Import moves**. Choose the new `.moves.json` file next to the export.
+4. Check every source, destination and reason. **Open draft** stages all moves together. Use the furniture menu to inspect each destination, then save or cancel the whole draft.
+
+Furnis checks both ends of each move against the export. It removes outgoing items from the draft before finding space for incoming ones, so full drawers can swap contents. If any move fails, the whole proposal is rejected. A changed inventory may require a fresh export. The proposal contains details about the affected pieces and their contents.
 
 ## Tool contract
 
 | Tool | Input and output |
 | --- | --- |
-| `list_furniture` | Takes no arguments. Returns furniture IDs, usable surface dimensions, storage dimensions in meters, estimated free volume in liters, existing belongings and linked photo IDs as JSON text. |
+| `list_furniture` | Takes no arguments. Returns furniture IDs, room names where available, usable surface dimensions, storage dimensions in meters, estimated free volume in liters, existing belongings and linked photo IDs as JSON text. |
 | `read_photo` | Takes one `photoId` from the listing. Returns an MCP JPEG image block. |
-| `propose_layout` | Takes `furnitureId` and 1–250 `moves`. Each needs an existing belonging’s `id`, a short `reason` and a `location`. For `top`, supply `x`, `z` and `angle`. For `inside`, omit coordinates and rotation. Unlisted items stay in place. |
+| `propose_layout` | Takes `furnitureId` and 1–250 `moves`. Each needs an existing belonging’s `id`, a short `reason` and a `location`. For `top`, supply `x`, `z` and `angle`. For a named space, optionally supply `x`, `z` and `angle` together. Unlisted items stay in place. |
+| `propose_transfers` | Takes 1–100 `moves`. Each needs `fromId` and `toId` (different furniture IDs), `itemId`, `reason` and `location` (`top` or `inside`). Include `compartmentId` for a named space inside the destination. Furnis chooses the position. |
 | `propose_items` | Takes `furnitureId` and an array of 1–100 new `items`. Saves the following JSON structure with `version` and `apartmentId` added by the server. |
 
 ```json

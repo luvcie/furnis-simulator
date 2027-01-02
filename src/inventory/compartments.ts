@@ -3,6 +3,10 @@ import { isPointInPolygon } from "../maps/geometry.ts";
 import type { ApartmentMap, Belonging, Compartment, MapFurnitureItem } from "../maps/schema.ts";
 import type { UnitSystem } from "../maps/units.ts";
 
+export function storageOpening(space: Compartment) {
+  return space.opening ?? (space.height > space.depth * 0.6 ? "front" : "top");
+}
+
 export function locationLabel(piece: MapFurnitureItem, item: Belonging) {
   if (item.location === "top") return "On top";
   return piece.compartments?.find(space => space.id === item.compartmentId)?.label ?? "Inside";
@@ -51,10 +55,14 @@ export function storageUsage(piece: MapFurnitureItem, items = piece.belongings ?
   return spaces;
 }
 
+export function furnitureRoom(map: Pick<ApartmentMap, "rooms">, piece: MapFurnitureItem) {
+  return map.rooms.find(room => isPointInPolygon(piece.x, piece.z, room.points));
+}
+
 export function inventoryIndex(map: Pick<ApartmentMap, "rooms" | "furniture">) {
   return map.furniture.flatMap(piece => {
     if (!piece.belongings?.length) return [];
-    const room = map.rooms.find(room => isPointInPolygon(piece.x, piece.z, room.points));
+    const room = furnitureRoom(map, piece);
     const path = [room?.name, furnitureLabel(piece)].filter(Boolean).join(" › ");
     return piece.belongings.map(item => {
       const where = `${path} › ${locationLabel(piece, item)}`;

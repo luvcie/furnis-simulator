@@ -1,0 +1,112 @@
+#inv-surface, .storage-view select {
+  max-width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  color: var(--green);
+  font-weight: 600;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-overflow: ellipsis;
+}
+#inv-surface {
+  flex: 1;
+}
+#inv-surfaces button, #inv-move {
+  flex-shrink: 0;
+}
+.inv-board.inv-interior {
+  background: #e7d6bc;
+  box-shadow: 0 0 0 5px #c5aa86, 0 3px 0 5px #9b7856, inset 0 5px 12px #73451930;
+  overflow: hidden;
+}
+#inv-add-title, #inv-issues, #inv-status {
+  overflow-wrap: anywhere;
+}
+.storage-view {
+  width: min(840px, 96vw);
+  height: min(700px, 92dvh);
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.storage-view[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.storage-view::backdrop {
+  background: #192b2380;
+}
+.storage-view header, .storage-view footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+}
+.storage-view header div, .storage-view footer div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.storage-view small {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-view select {
+  font: 22px/1.2 Georgia, serif;
+  background: transparent;
+  padding: 3px 0;
+  border: none;
+  cursor: pointer;
+}
+.storage-view footer {
+  flex-wrap: wrap;
+}
+.storage-view footer div:first-child {
+  flex-basis: 210px;
+}
+.storage-view p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.storage-view [role=group] {
+  background: var(--wash);
+  border-radius: 10px;
+  padding: 4px;
+}
+.storage-view [aria-pressed] {
+  padding: 8px 12px;
+  border-radius: 7px;
+}
+.storage-view [aria-pressed=true] {
+  background: var(--green);
+  color: white;
+}
+.storage-scene {
+  position: relative;
+  min-height: 0;
+  background: radial-gradient(ellipse at 50% 40%, #faf9f4, #e1e3d9);
+}
+.storage-scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.storage-scene [role=status] {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  text-align: center;
+  pointer-events: none;
+}

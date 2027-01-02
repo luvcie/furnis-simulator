@@ -19,6 +19,7 @@ import {
   WebGLRenderer,
   BufferGeometry,
 } from "three";
+import { openStorageView } from "../inventory/storage-view.ts";
 import { furnitureCatalog } from "../design/catalog.ts";
 import { attachmentIds, fitsSurface, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { finishPalettes } from "../design/finishes.ts";
@@ -40,6 +41,7 @@ import {
   saveGraphicsPreset,
   type GraphicsPreset,
 } from "../viewer/graphics-settings.ts";
+import type { LayoutPreview } from "./layout-preview.ts";
 import { ApartmentModels } from "./detailed-models.ts";
 import { buildCustomApartmentShell } from "./build-shell.ts";
 import { buildCustomFurnitureMesh, type BuiltFurniture } from "./furniture-mesh.ts";
@@ -74,38 +76,59 @@ export function mountCustomApartmentViewer(
   session: ApartmentSession,
   callbacks: CustomViewerCallbacks,
 ) {
-  const { map } = session;
+  return mountViewer(container, session.map, { ...callbacks, close: session.close });
+}
+
+export function mountLayoutPreview(container: HTMLElement, preview: LayoutPreview, onBack: () => void) {
+  return mountViewer(container, preview.map, { preview, onBack });
+}
+
+type ViewerOptions =
+  | (CustomViewerCallbacks & { close: () => void; preview?: never })
+  | { preview: LayoutPreview; onBack: () => void; onEditMap?: never; close?: never };
+
+function mountViewer(container: HTMLElement, map: ApartmentMap, callbacks: ViewerOptions) {
+  const { preview } = callbacks;
   const unit = readUnitSystem();
   let preset: GraphicsPreset = readGraphicsPreset(
     undefined,
     new URLSearchParams(location.search).get("graphics"),
   );
-  let mode: CameraMode = "first";
+  let mode: CameraMode = preview ? "third" : "first";
   let warm = false;
   let panelOpen = false;
+  let closeStorage: (() => void) | undefined;
   let selectedItemId: string | null = null;
 
   container.innerHTML = `
-    <div id="custom-viewer-root">
+    <div id="custom-viewer-root" class="${preview ? "cv-preview" : ""}">
       <div class="cv-stage">
         <canvas id="cv-canvas" tabindex="0" aria-label="3D custom apartment walkthrough"></canvas>
         <div class="cv-room-labels" id="cv-room-labels"></div>
         <header class="cv-topbar">
-          <button type="button" class="cv-btn" id="cv-back">← Apartments</button>
+          <button type="button" class="cv-btn" id="cv-back">${preview ? "← Back to review" : "← Apartments"}</button>
           <div class="cv-glass">
             <select class="cv-select" id="cv-room-jump" aria-label="Jump to room"></select>
           </div>
           <nav class="cv-seg" aria-label="View mode">
             <button type="button" data-mode="first">First person</button>
-            <button type="button" data-mode="third">Third person</button>
+            <button type="button" data-mode="third">${preview ? "Orbit" : "Third person"}</button>
             <button type="button" data-mode="plan">Floor plan</button>
           </nav>
           <div class="cv-spacer"></div>
           <button type="button" class="cv-btn" id="cv-sun">☀ Daylight</button>
           <button type="button" class="cv-btn" id="cv-preset"></button>
-          <button type="button" class="cv-btn" id="cv-edit-plan">✎ Edit floor plan</button>
-          <button type="button" class="cv-btn primary" id="cv-furnish">Furnish</button>
+          ${preview ? '<button type="button" class="cv-btn" id="cv-focus">Focus item</button>' : `
+            <button type="button" class="cv-btn" id="cv-edit-plan">✎ Edit floor plan</button>
+            <button type="button" class="cv-btn primary" id="cv-furnish">Furnish</button>`}
         </header>
+        ${preview ? `<div class="cv-comparison cv-glass">
+          <div class="cv-comparison-label"><small>Layout preview</small><strong></strong></div>
+          <div class="cv-seg" role="group" aria-label="Compare layouts">
+            <button data-layout="current" aria-pressed="true">Current</button>
+            <button data-layout="proposed" aria-pressed="false">Proposed</button>
+          </div>
+        </div>` : ""}
         <div class="cv-hints">
           <div class="cv-glass" id="cv-hint-text"></div>
           <div class="cv-glass" id="cv-model-status" role="status" hidden></div>
@@ -182,6 +205,8 @@ export function mountCustomApartmentViewer(
   const orbit = {
     targetX: bounds.centerX,
     targetZ: bounds.centerZ,
+    targetY: 0.4,
+    focused: false,
     yaw: 0.72,
     pitch: 0.72,
     distance: Math.max(6, Math.hypot(bounds.width, bounds.depth) * 0.95),
@@ -189,7 +214,7 @@ export function mountCustomApartmentViewer(
   const planView = { x: bounds.centerX, z: bounds.centerZ, zoom: 1 };
 
   // Furniture meshes
-  const models = new ApartmentModels();
+  const models = new ApartmentModels(preview?.visible);
   const builtFurniture = new Map<string, BuiltFurniture>();
   let selectionOutline: LineLoop | null = null;
 
@@ -216,7 +241,7 @@ export function mountCustomApartmentViewer(
     item.angle += (degrees * Math.PI) / 180;
     builtFurniture.get(item.id)!.group.rotation.y = item.angle;
     if (selectionOutline) selectionOutline.rotation.y = item.angle;
-    void writer.save(map);
+    void writer?.save(map);
     markSceneChanged();
   }
 
@@ -225,7 +250,7 @@ export function mountCustomApartmentViewer(
         !confirm("Remove this furniture, its belongings and all attached photos and models?")) return;
     map.furniture = map.furniture.filter(f => f.id !== item.id);
     selectedItemId = null;
-    void writer.save(map);
+    void writer?.save(map);
     removeMesh(item.id);
     // Release GPU resources now. The last session prunes photos and models after the save.
     const keep = attachmentIds(map);
@@ -264,7 +289,7 @@ export function mountCustomApartmentViewer(
     scene.add(selectionOutline);
   }
 
-  const writer = new MapWriter(map.updatedAt, error => {
+  const writer = preview ? null : new MapWriter(map.updatedAt, error => {
     if (disposed) return;
     if (error instanceof MapConflictError) {
       alert(`${error.message} Your last edit was not saved. Reopen the apartment to continue.`);
@@ -275,6 +300,7 @@ export function mountCustomApartmentViewer(
   });
 
   async function flush() {
+    if (!writer) return !disposed;
     if (!await writer.flush() && !disposed) await writer.save(map);
     return await writer.flush() && !disposed;
   }
@@ -285,6 +311,12 @@ export function mountCustomApartmentViewer(
 
   // Populate room jump dropdown
   function populateRooms() {
+    if (preview) {
+      roomJump.closest<HTMLElement>(".cv-glass")!.hidden = !map.rooms.length;
+      roomJump.add(new Option("Jump to room", ""));
+      for (const room of map.rooms) roomJump.add(new Option(room.name, room.id));
+      return;
+    }
     const options =
       map.rooms.length > 0
         ? map.rooms.map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(map.name)} · ${escapeHtml(r.name)}</option>`).join("")
@@ -322,6 +354,7 @@ export function mountCustomApartmentViewer(
     const dpr = preset === "low" ? Math.min(1, window.devicePixelRatio || 1) : Math.min(1.5, window.devicePixelRatio || 1);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
+    if (preview && orbit.focused) orbit.distance = focusDistance(preview.piece, w / h);
     perspCamera.aspect = w / h;
     perspCamera.updateProjectionMatrix();
     markDirty();
@@ -332,9 +365,12 @@ export function mountCustomApartmentViewer(
       btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode));
     });
     shell.ceilingGroup.visible = mode === "first";
+    if (preview) shell.wallsGroup.visible = mode !== "third";
     roomLabelsEl.hidden = mode !== "plan";
-    hintText.textContent =
-      mode === "first"
+    hintText.textContent = preview
+      ? mode === "first" ? "WASD or arrows to walk · Drag to look"
+        : mode === "third" ? "Drag to orbit · Scroll to zoom" : "Drag to pan · Scroll to zoom"
+      : mode === "first"
         ? "WASD / Arrows to walk · Drag to look · Click furniture to move"
         : mode === "third"
           ? "Drag to orbit · Scroll to zoom · Drag furniture to reposition"
@@ -370,6 +406,7 @@ export function mountCustomApartmentViewer(
             </label>
           </div>
           <button type="button" class="cv-btn primary" id="cv-belongings">Manage belongings (${selected.belongings?.length ?? 0})</button>
+          ${selected.compartments?.length ? '<button type="button" class="cv-btn" id="cv-storage">Look inside</button>' : ""}
           <button type="button" class="cv-btn danger" id="cv-sel-delete">Remove item</button>
         </div>
       `
@@ -429,7 +466,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        void writer.save(map);
+        void writer?.save(map);
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -463,7 +500,7 @@ export function mountCustomApartmentViewer(
         };
         map.furniture.push(item);
         selectedItemId = item.id;
-        void writer.save(map);
+        void writer?.save(map);
         rebuildFurniture(item);
         renderFurnishPanel();
       };
@@ -476,7 +513,7 @@ export function mountCustomApartmentViewer(
         const pal =
           (finishPalettes as Record<string, { wall: string }>)[map.palette] ?? finishPalettes.pearl;
         shell.wallMaterial.color.set(pal.wall);
-        void writer.save(map);
+        void writer?.save(map);
         rebuildFurniture();
       };
     }
@@ -486,7 +523,12 @@ export function mountCustomApartmentViewer(
       panel.querySelector<HTMLButtonElement>("#cv-rot-r")!.onclick = () => rotateFurniture(selected, 15);
       panel.querySelector<HTMLButtonElement>("#cv-rot-90")!.onclick = () => rotateFurniture(selected, 90);
       panel.querySelector<HTMLButtonElement>("#cv-belongings")!.onclick = () => {
-        void leaveViewer(() => callbacks.onEditMap(map, selected.id));
+        void leaveViewer(() => callbacks.onEditMap?.(map, selected.id));
+      };
+      const firstSpace = selected.compartments?.[0];
+      if (firstSpace) panel.querySelector<HTMLButtonElement>("#cv-storage")!.onclick = () => {
+        clearMovement();
+        closeStorage = openStorageView(container, map.id, selected, firstSpace, unit);
       };
       panel.querySelector<HTMLButtonElement>("#cv-sel-delete")!.onclick = () => deleteFurniture(selected);
 
@@ -503,14 +545,14 @@ export function mountCustomApartmentViewer(
             return;
           }
           selected.scale = s;
-          void writer.save(map);
+          void writer?.save(map);
           rebuildFurniture(selected);
         }
       };
       const colorEl = panel.querySelector<HTMLInputElement>("#cv-sel-color")!;
       colorEl.onchange = () => {
         selected.color = colorEl.value;
-        void writer.save(map);
+        void writer?.save(map);
         rebuildFurniture(selected);
       };
     }
@@ -563,10 +605,10 @@ export function mountCustomApartmentViewer(
       const horiz = orbit.distance * Math.cos(orbit.pitch);
       perspCamera.position.set(
         orbit.targetX + Math.sin(orbit.yaw) * horiz,
-        Math.max(1.2, orbit.distance * Math.sin(orbit.pitch)),
+        preview ? orbit.targetY + orbit.distance * Math.sin(orbit.pitch) : Math.max(1.2, orbit.distance * Math.sin(orbit.pitch)),
         orbit.targetZ + Math.cos(orbit.yaw) * horiz,
       );
-      perspCamera.lookAt(orbit.targetX, 0.4, orbit.targetZ);
+      perspCamera.lookAt(orbit.targetX, orbit.targetY, orbit.targetZ);
     } else {
       const span = Math.max(bounds.depth + 2.4, (bounds.width + 2.4) / aspect) / planView.zoom;
       orthoCamera.left = (-span * aspect) * 0.5;
@@ -635,7 +677,7 @@ export function mountCustomApartmentViewer(
     canvas.setPointerCapture(e.pointerId);
     canvas.focus();
 
-    const hitId = pickFurniture(e.clientX, e.clientY);
+    const hitId = preview ? null : pickFurniture(e.clientX, e.clientY);
     if (hitId) {
       selectedItemId = hitId;
       updateSelectionOutline();
@@ -691,7 +733,7 @@ export function mountCustomApartmentViewer(
 
   function onPointerUp(e: PointerEvent) {
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    if (activeDrag?.kind === "item") void writer.save(map);
+    if (activeDrag?.kind === "item") void writer?.save(map);
     activeDrag = null;
   }
 
@@ -699,7 +741,8 @@ export function mountCustomApartmentViewer(
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
     if (mode === "third") {
-      orbit.distance = Math.max(2.5, Math.min(28, orbit.distance / factor));
+      orbit.focused = false;
+      orbit.distance = Math.max(preview ? 0.35 : 2.5, Math.min(28, orbit.distance / factor));
     } else if (mode === "plan") {
       planView.zoom = Math.max(0.5, Math.min(4.5, planView.zoom * factor));
     } else {
@@ -717,7 +760,7 @@ export function mountCustomApartmentViewer(
       markDirty();
     }
     keys.add(e.code);
-    if (!selectedItemId || e.repeat) return;
+    if (preview || !selectedItemId || e.repeat) return;
     const item = map.furniture.find(f => f.id === selectedItemId);
     if (!item) return;
     if (e.key.toLowerCase() === "r") rotateFurniture(item, 45);
@@ -766,26 +809,73 @@ export function mountCustomApartmentViewer(
     updateRoomLabels();
   }
 
+  function focusDistance(piece: MapFurnitureItem, aspect: number) {
+    const { width, depth } = furnitureSurface(piece);
+    return Math.max(0.7, depth * 1.65, width * 1.2 / Math.min(1.4, aspect));
+  }
+
+  function focusPiece(piece: MapFurnitureItem) {
+    const built = builtFurniture.get(piece.id)!;
+    const surface = furnitureSurface(piece);
+    const sin = Math.sin(piece.angle), cos = Math.cos(piece.angle);
+    const x = piece.x + sin * surface.offsetZ, z = piece.z + cos * surface.offsetZ;
+    const targetY = (piece.y ?? 0) + built.surfaceY;
+    orbit.targetX = x;
+    orbit.targetZ = z;
+    orbit.focused = true;
+    orbit.targetY = targetY;
+    orbit.yaw = piece.angle;
+    orbit.pitch = 0.9;
+    orbit.distance = focusDistance(piece, perspCamera.aspect);
+    const distance = surface.depth / 2 + 0.65;
+    const safe = resolveWallCollisions(x + sin * distance, z + cos * distance, 0.26, collisionBoxes);
+    player.x = safe.x;
+    player.z = safe.z;
+    player.yaw = Math.atan2(safe.x - x, safe.z - z);
+    player.pitch = Math.atan2(targetY - 1.55, Math.hypot(safe.x - x, safe.z - z));
+    perspCamera.fov = 62;
+    perspCamera.updateProjectionMatrix();
+  }
+
   // Wire topbar buttons
   container.querySelector<HTMLButtonElement>("#cv-back")!.onclick = () => {
     void leaveViewer(callbacks.onBack);
   };
-  container.querySelector<HTMLButtonElement>("#cv-edit-plan")!.onclick = () => {
-    void leaveViewer(() => callbacks.onEditMap(map));
-  };
-  container.querySelector<HTMLButtonElement>("#cv-furnish")!.onclick = () => {
-    panelOpen = !panelOpen;
-    panel.hidden = !panelOpen;
-    if (panelOpen) renderFurnishPanel();
-    updateRendererSize();
-  };
+  if (preview) {
+    const { piece } = preview;
+    container.querySelector(".cv-comparison strong")!.textContent = furnitureLabel(piece);
+    const choices = container.querySelectorAll<HTMLButtonElement>("[data-layout]");
+    for (const choice of choices) {
+      choice.onclick = () => {
+        if (choice.getAttribute("aria-pressed") === "true") return;
+        preview.select(choice.dataset.layout === "current" ? "current" : "proposed");
+        for (const other of choices) other.setAttribute("aria-pressed", String(other === choice));
+        rebuildFurniture(piece);
+      };
+    }
+    container.querySelector<HTMLButtonElement>("#cv-focus")!.onclick = () => {
+      mode = "third";
+      focusPiece(piece);
+      syncModeUi();
+    };
+  } else {
+    container.querySelector<HTMLButtonElement>("#cv-edit-plan")!.onclick = () => {
+      void leaveViewer(() => callbacks.onEditMap(map));
+    };
+    container.querySelector<HTMLButtonElement>("#cv-furnish")!.onclick = () => {
+      panelOpen = !panelOpen;
+      panel.hidden = !panelOpen;
+      if (panelOpen) renderFurnishPanel();
+      updateRendererSize();
+    };
+  }
   sunBtn.onclick = () => {
     warm = !warm;
     applyLightingPreset();
   };
   presetBtn.onclick = () => {
     preset = preset === "low" ? "standard" : "low";
-    saveGraphicsPreset(preset);
+    if (!preview) saveGraphicsPreset(preset);
     applyLightingPreset();
   };
   container.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) => {
@@ -801,6 +891,14 @@ export function mountCustomApartmentViewer(
     const safe = resolveWallCollisions(pt.x, pt.z, 0.3, collisionBoxes);
     player.x = safe.x;
     player.z = safe.z;
+    if (preview) {
+      mode = "first";
+      player.pitch = -0.08;
+      roomJump.selectedIndex = 0;
+      canvas.focus();
+      syncModeUi();
+      return;
+    }
     orbit.targetX = safe.x;
     orbit.targetZ = safe.z;
     planView.x = safe.x;
@@ -811,9 +909,11 @@ export function mountCustomApartmentViewer(
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
-  window.addEventListener("keydown", onKeyDown);
-  window.addEventListener("keyup", onKeyUp);
+  const keyboard = preview ? container : document.body;
+  keyboard.addEventListener("keydown", onKeyDown);
+  keyboard.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", clearMovement);
   const ro = new ResizeObserver(updateRendererSize);
   ro.observe(canvas);
@@ -829,28 +929,32 @@ export function mountCustomApartmentViewer(
     });
   }
   applyLightingPreset();
+  if (preview) focusPiece(preview.piece);
   syncModeUi();
   updateRendererSize();
 
   function dispose() {
     disposed = true;
+    closeStorage?.();
     if (rafId !== null) cancelAnimationFrame(rafId);
     ro.disconnect();
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", onPointerUp);
+    canvas.removeEventListener("pointercancel", onPointerUp);
     canvas.removeEventListener("wheel", onWheel);
-    window.removeEventListener("keydown", onKeyDown);
-    window.removeEventListener("keyup", onKeyUp);
+    keyboard.removeEventListener("keydown", onKeyDown);
+    keyboard.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", clearMovement);
     selectedItemId = null;
     updateSelectionOutline();
     shell.dispose();
     for (const built of builtFurniture.values()) built.dispose();
     models.dispose();
-    void writer.flush().then(session.close);
+    if (writer) void writer.flush().then(callbacks.close);
     sunLight.shadow.dispose();
     renderer.dispose();
+    if (preview) renderer.forceContextLoss();
   }
 
   return { url: location.href, flush, dispose };

@@ -91,14 +91,18 @@ export function constrainToSurface(item: Belonging, width: number, depth: number
   item.z = low * targetZ;
 }
 
+export function onSurface(item: Belonging, spaceId?: string) {
+  return spaceId === undefined ? item.location === "top" : item.location === "inside" && item.compartmentId === spaceId;
+}
+
 /** Sample the union of rotated footprints. Bound work by each item's extent, even on large desks. */
-export function surfaceCoverage(items: Belonging[], width: number, depth: number, round = false) {
+export function surfaceCoverage(items: Belonging[], width: number, depth: number, round = false, spaceId?: string) {
   if (!items.length || width <= 0 || depth <= 0) return 0;
   const size = 160;
   const occupied = new Uint8Array(size * size);
   let count = 0;
   for (const item of items) {
-    if (item.location !== "top") continue;
+    if (!onSurface(item, spaceId)) continue;
     const cos = Math.cos(item.angle), sin = Math.sin(item.angle);
     const half = halfExtents(item);
     const left = Math.max(0, Math.floor(((item.x - half.x) / width + 0.5) * size));

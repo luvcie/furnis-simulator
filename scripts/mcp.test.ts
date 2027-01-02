@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { reviewTransfers } from "../src/inventory/transfers.ts";
 import { reviewLayout } from "../src/inventory/organization.ts";
 import { normalizeApartmentMap } from "../src/maps/schema.ts";
 import { parseSuggestions, type Suggestion } from "../src/inventory/suggestions.ts";
@@ -23,7 +24,8 @@ test("stdio tools expose only linked photos and create separate, validated revie
       id: "desk", kind: "desk", width: 1.65, x: 0, z: 0, photoIds: [oversized],
       compartments: [{ id: "drawer", label: "Drawer", width: 0.4, depth: 0.3, height: 0.15 }],
       belongings: [{ id: "mug", label: "My mug", kind: "mug", photoIds: [photoId] }],
-    }],
+    }, { id: "cupboard", kind: "custom", x: 4, z: 1, label: "Cupboard" }],
+    rooms: [{ id: "room", name: "Kitchen", floor: "oak", points: [[3, 0], [5, 0], [5, 2], [3, 2]] }],
     embeddedPhotos: { [photoId]: jpegPrefix + jpeg, [unlinked]: jpegPrefix + jpeg, [oversized]: jpegPrefix + large.toString("base64") },
   });
   await writeFile(file, snapshot);
@@ -45,9 +47,10 @@ test("stdio tools expose only linked photos and create separate, validated revie
     });
     expect(init.capabilities.tools).toBeDefined();
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    expect((await request("tools/list", {})).tools).toHaveLength(4);
+    expect((await request("tools/list", {})).tools.map((tool: { name: string }) => tool.name)).toContain("propose_transfers");
     const list = await call("list_furniture", {});
-    const [desk] = JSON.parse(list.content[0].text);
+    const [desk, cupboard] = JSON.parse(list.content[0].text);
+    expect(cupboard.room).toBe("Kitchen");
     expect(desk.surface.width).toBe(1.65);
     expect(desk.compartments[0].freeLiters).toBeCloseTo(18);
     expect(desk.belongings[0].photoIds).toEqual([photoId]);
@@ -91,6 +94,19 @@ test("stdio tools expose only linked photos and create separate, validated revie
     const stored = (await readdir(folder)).find(name => name.endsWith(".layout.json") && name !== layouts[0])!;
     const reviewed = reviewLayout(JSON.parse(await readFile(join(folder, stored), "utf8")), "my-apartment", piece);
     expect(reviewed.items[0].compartmentId).toBe("drawer");
+    expect((await suggest([{ ...store, x: 0.08 }])).isError).toBeTrue();
+    expect((await suggest([{ ...store, x: 0.08, z: -0.02, angle: 0 }])).isError).toBeFalsy();
+    const transfer = { fromId: "desk", itemId: "mug", toId: "cupboard", location: "top", reason: "Near the coffee." };
+    expect((await call("propose_transfers", { moves: [transfer, transfer] })).isError).toBeTrue();
+    expect((await call("propose_transfers", { moves: [transfer] })).isError).toBeFalsy();
+    const moves = (await readdir(folder)).find(name => name.endsWith(".moves.json"))!;
+    const path = join(folder, moves);
+    expect((await stat(path)).mode & 0o077).toBe(0);
+    const raw = await readFile(path, "utf8");
+    expect(raw).not.toContain(photoId);
+    const proposed = reviewTransfers(normalizeApartmentMap(JSON.parse(snapshot))!, JSON.parse(raw));
+    expect(proposed.changes[0].to).toBe("Kitchen › Cupboard › On top");
+    expect(proposed.changes[0].moved.photoIds).toEqual([photoId]);
     expect(await readFile(file, "utf8")).toBe(snapshot);
   } finally {
     child.kill();
