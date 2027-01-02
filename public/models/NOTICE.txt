@@ -1,0 +1,8 @@
+EfficientDet-Lite0 (int8, version 1), TensorFlow / Google
+https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+https://www.kaggle.com/models/tensorflow/efficientdet/TfLite/lite0-int8
+
+MediaPipe Tasks Vision 0.10.35, The MediaPipe Authors
+https://github.com/google-ai-edge/mediapipe
+
+Distributed under the Apache License, Version 2.0. See LICENSE.txt.

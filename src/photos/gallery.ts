@@ -30,7 +30,7 @@ export function mountPhotos(root: HTMLElement, options: GalleryOptions): () => v
       </button>
       <input type="file" accept="${photoTypes.join(",")}" multiple hidden>
     </fieldset>
-    <p role="status">Saved in this browser.</p>
+    <p role="status"></p>
     <dialog aria-label="Reference photo">
       <img alt="Reference photo">
       <button class="photo-close" type="button" aria-label="Close preview" autofocus>×</button>
@@ -132,7 +132,7 @@ export function mountPhotos(root: HTMLElement, options: GalleryOptions): () => v
     added.forEach(options.onUpload);
     controls.disabled = false;
     onBusyChange?.(false);
-    status.textContent = error ? `${added.length} of ${files.length} added. ${error}` : "Saved in this browser.";
+    status.textContent = error ? `${added.length} of ${files.length} added. ${error}` : "Added to this draft.";
     if (added.length) update([...ids, ...added]);
   }
 

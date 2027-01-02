@@ -122,6 +122,7 @@ function mountPiece(
           <div class="inv-line"><h3>Drawers & closets</h3><button class="secondary">+ Add storage</button></div>
           <div class="inv-spaces"></div>
         </div>
+        <div id="inv-space-photos"></div>
         <div id="inv-furniture-photos"></div>
         <div id="inv-furniture-model"></div>
       </section>
@@ -133,6 +134,7 @@ function mountPiece(
           <div class="inv-line"><h3>Item details</h3><button type="button" class="secondary" id="inv-transfer">Move to…</button><button type="button" class="danger">Remove</button></div>
           <div class="inv-fields">
             <label>Name<input name="label" required maxlength="120"></label>
+            <label>Material<input name="material" maxlength="60" placeholder="Unknown"></label>
             <label>Color<input name="color" type="color"></label>
           </div>
           <div class="inv-fields">
@@ -204,10 +206,22 @@ function mountPiece(
   const locationValue = (entry: Belonging) => entry.compartmentId ? "space:" + entry.compartmentId : entry.location;
   const spaceFor = (id?: string) => draft.compartments?.find(space => space.id === id);
   let activeSpace: Compartment | undefined;
+  let unmountSpacePhotos: (() => void) | undefined;
+  let closeAssistant: (() => void) | undefined;
   let closeStorage: (() => void) | undefined;
 
   function showSurface(space?: Compartment) {
     activeSpace = space ?? (supportsTop ? undefined : draft.compartments?.[0]);
+    unmountSpacePhotos?.();
+    unmountSpacePhotos = undefined;
+    if (activeSpace) {
+      const owner = activeSpace;
+      unmountSpacePhotos = mountPhotos(find("#inv-space-photos"), {
+        mapId, photoIds: owner.photoIds ?? [], onUpload: trackPhoto,
+        onChange: ids => { owner.photoIds = ids; }, onBusyChange: uploadChanged,
+      });
+      find("#inv-space-photos h3").textContent = owner.label + " photos";
+    }
     const visible = supportsTop || !!activeSpace;
     width = activeSpace?.width ?? top.width;
     depth = activeSpace?.depth ?? top.depth;
@@ -239,13 +253,17 @@ function mountPiece(
     }
   };
   moveHere.onclick = () => {
-    if (!selected || !form.reportValidity()) return;
+    if (!selected || uploads || !form.reportValidity()) return;
     locationField.value = activeSpace ? "space:" + activeSpace.id : "top";
     locationField.dispatchEvent(new Event("input", { bubbles: true }));
   };
   find<HTMLOptionElement>('option[value="top"]').disabled = !supportsTop;
   const refreshStorage = mountStorage(dialog, draft, units, id => {
     const changed = spaceFor(id);
+    if (!id) {
+      unmountFurniturePhotos();
+      unmountFurniturePhotos = furnitureGallery();
+    }
     if (changed) {
       for (const entry of items) {
         if (entry.compartmentId === id) constrainToSurface(entry, changed.width, changed.depth);
@@ -274,19 +292,22 @@ function mountPiece(
 
   function uploadChanged(busy: boolean) {
     uploads += busy ? 1 : -1;
+    surfaces.disabled = moveHere.disabled = uploads > 0;
+    locationField.disabled = uploads > 0 || !supportsTop && !draft.compartments?.length;
+    find(".inv-storage").inert = uploads > 0;
     picker.disabled = transfer.disabled = save.disabled = inspect.disabled = assistant.disabled = organize.disabled = uploads > 0;
     status.textContent = uploads ? "Saving attachments…" : "";
   }
 
-  const unmountFurniturePhotos = mountPhotos(find("#inv-furniture-photos"), {
-    mapId,
-    onUpload: trackPhoto,
-    photoIds: draft.photoIds ?? [],
-    onChange: ids => { draft.photoIds = ids; },
-    onBusyChange: uploadChanged,
-  });
-
-  find("#inv-furniture-photos h3").textContent = "Furniture photos";
+  function furnitureGallery() {
+    const unmount = mountPhotos(find("#inv-furniture-photos"), {
+      mapId, onUpload: trackPhoto, photoIds: draft.photoIds ?? [],
+      onChange: ids => { draft.photoIds = ids; }, onBusyChange: uploadChanged,
+    });
+    find("#inv-furniture-photos h3").textContent = "Furniture photos";
+    return unmount;
+  }
+  let unmountFurniturePhotos = furnitureGallery();
 
   const unmountFurnitureModel = draft.kind === "desk" || draft.kind === "custom"
     ? mountModel(find("#inv-furniture-model"), mapId, draft, "Furniture model", uploadChanged, trackModel) : undefined;
@@ -294,9 +315,8 @@ function mountPiece(
   assistant.onclick = () => {
     if (uploads || (!form.hidden && !form.reportValidity())) return;
     // The assistant checks the full selection against the remaining capacity before calling back.
-    openPhotoAssistant(dialog, mapId, draft, units, additions => {
+    closeAssistant = openPhotoAssistant(dialog, mapId, draft, units, additions => {
       for (const entry of additions) {
-        if (activeSpace) placeInSpace(entry, activeSpace, items);
         items.push(entry);
         createEntry(entry);
       }
@@ -308,6 +328,10 @@ function mountPiece(
       status.textContent = activeSpace ? `${additions.length} added to ${activeSpace.label}.` :
         `${additions.length} added to draft.${stored ? " No space on top for " + stored + ", stored inside." : ""}`;
       entries.get(additions[0])!.row.scrollIntoView({ block: "nearest" });
+    }, {
+      label: [room?.name, title, activeSpace?.label].filter(Boolean).join(" › "),
+      photoIds: (activeSpace ?? draft).photoIds ?? [],
+      space: activeSpace,
     });
   };
 
@@ -445,6 +469,7 @@ function mountPiece(
     form.hidden = !item;
     if (!item) return true;
     field("label").value = item.label;
+    field("material").value = item.material ?? "";
     field("color").value = item.color;
     locationField.value = locationValue(item);
     field("angle").value = String((Math.round(item.angle * 180 / Math.PI) % 360 + 360) % 360);
@@ -498,6 +523,9 @@ function mountPiece(
       input.setCustomValidity(label ? "" : "Enter a name.");
       if (!label) return;
       selected.label = label;
+    } else if (key === "material") {
+      selected.material = input.value.trim() || undefined;
+      return;
     } else if (key === "color") {
       selected.color = input.value;
     } else if (key === "location") {
@@ -592,6 +620,8 @@ function mountPiece(
   select(items.find(entry => entry.id === initialItemId) ?? items[0]);
   refreshCoverage();
   return () => {
+    closeAssistant?.();
+    unmountSpacePhotos?.();
     closeStorage?.();
     closeOrganizer?.();
     unmountFurnitureModel?.();

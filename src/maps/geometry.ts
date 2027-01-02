@@ -496,6 +496,7 @@ export function detectClosedRooms(
       usedExisting.add(matched.id);
       rooms.push({
         id: matched.id,
+        photoIds: matched.photoIds,
         name: matched.name,
         floor: matched.floor,
         points: pts,

@@ -27,6 +27,7 @@ export interface MapOpening {
 }
 
 export interface MapRoom {
+  photoIds?: string[];
   id: string;
   name: string;
   floor: FloorMaterial;
@@ -40,6 +41,7 @@ export const belongingKinds = ["box", "book", "mug", "laptop", "keyboard", "bott
 export const MAX_COMPARTMENTS = 32;
 
 export interface Compartment {
+  photoIds?: string[];
   opening?: "top" | "front";
   id: string;
   label: string;
@@ -63,6 +65,7 @@ export interface Belonging {
   depth: number;
   height: number;
   color: string;
+  material?: string;
   photoIds?: string[];
   modelId?: string;
 }
@@ -217,6 +220,7 @@ export function normalizeApartmentMap(raw: unknown): ApartmentMap | null {
       const floor: FloorMaterial =
         r.floor === "tile" || r.floor === "concrete" || r.floor === "carpet" ? r.floor : "oak";
       rooms.push({
+        photoIds: normalizePhotoIds(r.photoIds),
         id: typeof r.id === "string" && r.id ? r.id : createId("room"),
         name: typeof r.name === "string" && r.name.trim() ? r.name.trim() : "Room",
         floor,
@@ -314,6 +318,8 @@ function normalizeCompartments(entries: unknown[]) {
     const normalized = normalizeCompartmentLabel(label, spaces);
     if (normalized) {
       const space: Compartment = { id, label: normalized, width, depth, height };
+      const photos = normalizePhotoIds((entry as Compartment).photoIds);
+      if (photos?.length) space.photoIds = photos;
       if (opening === "top" || opening === "front") space.opening = opening;
       spaces.push(space);
     }
@@ -346,6 +352,7 @@ function normalizeBelongings(entries: unknown[], piece: MapFurnitureItem): Belon
       photoIds: normalizePhotoIds(raw.photoIds),
       modelId: isAssetId(raw.modelId) ? raw.modelId : undefined,
     };
+    if (typeof raw.material === "string" && raw.material.trim()) item.material = raw.material.trim().slice(0, 60);
     const space = piece.compartments?.find(space => space.id === raw.compartmentId);
     if (item.location === "inside" && space) {
       item.compartmentId = space.id;

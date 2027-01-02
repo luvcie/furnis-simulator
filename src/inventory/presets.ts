@@ -20,7 +20,7 @@ export function addFromPreset(
   width: number,
   depth: number,
   round = false,
-  overrides: Partial<Preset & Pick<Belonging, "angle" | "x" | "z">> = {},
+  overrides: Partial<Preset & Pick<Belonging, "angle" | "x" | "z" | "material">> = {},
 ): Belonging {
   const item: Belonging = {
     ...presets[kind],
@@ -36,7 +36,7 @@ export function addFromPreset(
   return { ...item, x: 0, z: 0, location: "inside" };
 }
 
-export function findSpot(item: Belonging, items: Belonging[], width: number, depth: number, round = false) {
+export function findSpot(item: Belonging, items: Belonging[], width: number, depth: number, round = false, tryPosition = !item.compartmentId) {
   constrainToSurface(item, width, depth, round);
   if (fitsSurface(item, width, depth, round)) {
     const half = halfExtents(item);
@@ -46,8 +46,8 @@ export function findSpot(item: Belonging, items: Belonging[], width: number, dep
       return { x: other.x, z: other.z, dx: bounds.x + half.x, dz: bounds.z + half.z };
     });
     // Fill storage from the back corner so a centered item won't block two exact fits.
-    // On a tabletop, try the requested position before searching the same bounded grid.
-    for (let i = item.compartmentId ? 0 : -1; i < 21 * 21; i++) {
+    // Explicit positions from a measured photo also get first choice.
+    for (let i = tryPosition ? -1 : 0; i < 21 * 21; i++) {
       if (i >= 0) {
         item.x = ((i % 21) / 20 - 0.5) * (width - 2 * half.x);
         item.z = (Math.floor(i / 21) / 20 - 0.5) * (depth - 2 * half.z);
@@ -62,14 +62,14 @@ export function findSpot(item: Belonging, items: Belonging[], width: number, dep
 }
 
 /** Try both orientations. Manual assignments stay in the space even if they need adjustment. */
-export function placeInSpace(item: Belonging, space: Compartment, items: Belonging[]) {
+export function placeInSpace(item: Belonging, space: Compartment, items: Belonging[], tryPosition = false) {
   item.location = "inside";
   item.compartmentId = space.id;
   const angle = item.angle;
   for (const rotation of [angle, (angle + Math.PI / 2) % (2 * Math.PI)]) {
-    item.x = item.z = 0;
+    if (!tryPosition) item.x = item.z = 0;
     item.angle = rotation;
-    if (findSpot(item, items, space.width, space.depth)) return true;
+    if (findSpot(item, items, space.width, space.depth, false, tryPosition)) return true;
   }
   item.x = item.z = 0;
   item.angle = angle;
