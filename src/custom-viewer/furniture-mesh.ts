@@ -21,6 +21,7 @@ export interface BuiltFurniture {
   width: number;
   depth: number;
   height: number;
+  surfaceY: number;
   dispose: () => void;
 }
 
@@ -279,6 +280,7 @@ export function buildCustomFurnitureMesh(item: MapFurnitureItem, paletteId: stri
     width: w,
     depth: d,
     height: h,
+    surfaceY,
     dispose() {
       disposeBelongings?.();
       for (const g of geos) g.dispose();

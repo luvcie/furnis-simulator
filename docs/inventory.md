@@ -10,11 +10,22 @@ Coverage estimates the union of the visible rectangular footprints, so overlappi
 
 ## Measure storage and find a belonging
 
-1. Open **Photos & belongings** and choose **+ Add storage**. Name a drawer, shelf or bin. Enter the usable width, depth and height inside it in centimeters or inches. Each piece can have up to 32 spaces.
-2. Select a belonging and choose the space under **Location**. **Inside** remains available for items whose exact location you haven’t recorded. Removing a space returns its contents to **Inside**. Stored items stay hidden in 3D.
-3. Choose **Save inventory**. Under **Furniture & belongings**, open **Search & review clutter** and enter part of an item, room, furniture or space name. For example, try `charger drawer`. Select a result to open that item.
+1. In **Photos & belongings**, choose **+ Add storage**. Pick **Drawer** for an open top or **Closet / shelf** for an open front. Name it and enter the clear interior width, depth and height. For a closet, add one space per shelf or floor level. Each piece supports up to 32 spaces.
+2. Choose a surface above the diagram. Add items directly there, or select an existing item and change **Location**. You can also switch surfaces and choose **Move selected here**. **Inside** keeps an item in the inventory without assigning it a position. Removing a space returns its contents to **Inside**.
+3. Drag items into place, use the arrow keys to fine-tune them, or change **Rotation**. Each level has its own floor. Furnis warns when footprints overlap or an item extends beyond the measurements. You can save the draft with warnings to finish measuring later.
+4. Choose **View in 3D** to inspect the open space before saving. Drag to orbit and scroll or pinch to zoom. The cutaway uses your measurements independently of the furniture’s exterior model. **Save inventory** keeps the arrangement. In the walkthrough, select the piece under **Furnish** and choose **Look inside**.
+5. Under **Furniture & belongings**, open **Search & review clutter** and enter part of an item, room, furniture or space name. For example, try `charger drawer`. Select a result to open that item and its storage level.
 
-Free volume is an estimate based on rectangular measurements. A 40 × 30 × 12.5 cm drawer holds 15 L before adding items. Furnis checks upright dimensions in either horizontal orientation and subtracts each item’s volume. Gaps and irregular shapes can reduce usable space. You can save a manual assignment even when the measurements trigger a warning.
+Free volume is an estimate based on rectangular measurements. A 40 × 30 × 12.5 cm drawer holds 15 L before adding items. Gaps and irregular shapes can reduce usable space. Items stand upright in one layer per level. Stacking and hanging are not simulated.
+
+## Move belongings between rooms
+
+1. Open **Photos & belongings** on the source piece, or find an item through **Search & review clutter**.
+2. Select the item and choose **Move to…** in **Item details**. Furniture is grouped by room. Choose a piece, then a surface, drawer, shelf or unassigned **Inside** location.
+3. Check the highlighted position and choose **Move to draft**. Furnis opens the destination with the item selected. Drag it to fine-tune its position. The item's measurements, photos and model move with it.
+4. Use the furniture menu at the top to switch pieces and make more changes. **Save inventory** saves the entire draft. **Cancel** discards it. After saving, a single **Undo** restores all affected pieces.
+
+Furnis tries the current orientation and a quarter turn on a bounded grid. If it cannot find a free position, try another location or make room first. Unassigned **Inside** has no measured capacity or 3D position. You can also [review an agent’s moves across the apartment](mcp.md#move-items-between-pieces).
 
 ## Review clutter and compare layouts
 
@@ -22,7 +33,9 @@ After saving some belongings, choose **Search & review clutter** under **Furnitu
 
 Choose a piece and open **Organize** below its top view. Green shows the clear strip at the front. The local suggestion tries to move items into rows along the back, preserving rotations and keeping everything on the surface. It only appears if it frees more space at the front or resolves overlap. Matching numbers identify the same item in both diagrams on surfaces with up to 12 items.
 
-To compare a different layout, follow the [agent layout instructions](mcp.md#propose-a-layout). Choose **Apply to draft** to try an arrangement. Adjust individual items, then choose **Save inventory** to keep it. Cancel discards the draft, and **Undo** in the floor plan restores the previous inventory after saving. No suggestion deletes belongings.
+To compare a different layout, follow the [agent layout instructions](mcp.md#propose-a-layout). When a suggestion changes what’s on the surface, choose **Compare in 3D**. Switch between **Current** (including your unsaved edits) and **Proposed** from the same camera angle. Drag to orbit, scroll to zoom, or choose **First person** and walk with WASD or the arrow keys. **Focus item** brings you back to the furniture. For a move into, out of or within a measured space, choose **Compare storage in 3D**. Switch drawers or closet shelves from the menu at the top and compare the two layouts on each level.
+
+Choose **Back to review** or press Escape to leave the preview without making changes. Choose **Apply to draft** to try an arrangement. Adjust individual items, then choose **Save inventory** to keep it. Cancel discards the draft, and **Undo** in the floor plan restores the previous inventory after saving. No suggestion deletes belongings.
 
 ## Identify objects in a photo
 
@@ -36,7 +49,7 @@ Choose **Attach GLB** for a measured desk, custom furniture or an individual bel
 
 Use a self-contained, static glTF 2.0 binary with a single scene, uncompressed triangle meshes and embedded PNG or JPEG textures. Each file can contain up to 100,000 triangles, 64 mesh parts and 8 megapixels of textures, with at most 2048 pixels per side. The file size limit is 16 MiB.
 
-The viewer loads detailed models on demand and skips items stored inside furniture. If a model is missing or would exceed the apartment's rendering budget, the viewer keeps its simple shape and shows a notice.
+The walkthrough loads detailed models on demand. Stored items load when you open their drawer or closet shelf. Unassigned **Inside** items appear only in the inventory. If a model is missing or would exceed the apartment's rendering budget, the viewer keeps its simple shape and shows a notice.
 
 ## Keep a backup
 

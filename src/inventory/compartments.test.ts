@@ -3,6 +3,8 @@ import { createBlankMap, normalizeApartmentMap, type Belonging, type MapFurnitur
 import { exportApartmentFile, importApartmentFile } from "../photos/backup.ts";
 import { formatVolume, inventoryIndex, locationLabel, removeCompartment, storageUsage } from "./compartments.ts";
 import { layoutBase, reviewLayout } from "./organization.ts";
+import { placeInSpace } from "./presets.ts";
+import { fitsSurface, surfaceCoverage } from "../maps/belongings.ts";
 import { agentSnapshot } from "./suggestions.ts";
 
 const drawer = { id: "left", label: "Left drawer", width: 0.4, depth: 0.2, height: 0.1 };
@@ -102,4 +104,54 @@ test("storage-only layouts allow exact fits despite rounding and reject real ove
   expect(() => propose({ location: "top", x: 0, z: 0, angle: 0 })).toThrow("Invalid location");
   piece.belongings![0].height += 0.001;
   expect(() => propose(inside)).toThrow("too large");
+});
+
+test("a drawer uses its own floor, fits a rotated item and preserves its position through backup", async () => {
+  const piece = desk({ ...box, location: "top", compartmentId: undefined, x: -0.5 });
+  const item = piece.belongings![0];
+  expect(placeInSpace(item, drawer, piece.belongings!)).toBeTrue();
+  expect(item.angle).toBeCloseTo(Math.PI / 2);
+  expect(fitsSurface(item, drawer.width, drawer.depth)).toBeTrue();
+  expect(surfaceCoverage([item], 1, 1)).toBe(0);
+  expect(surfaceCoverage([item], drawer.width, drawer.depth, false, drawer.id)).toBeCloseTo(1);
+  const map = createBlankMap();
+  piece.compartments![0].opening = "top";
+  piece.compartments![1].opening = "front";
+  piece.belongings!.push({ ...box, width: 0.1, depth: 0.1, x: -0.1, z: 0.04, id: "two", compartmentId: shelf.id });
+  map.furniture.push(piece);
+  const backup = await exportApartmentFile(map, false, false);
+  const restored = await importApartmentFile(new File([backup], "apartment.json"));
+  expect(restored.furniture[0].compartments).toEqual(piece.compartments);
+  expect(restored.furniture[0].belongings![1]).toMatchObject({ x: -0.1, z: 0.04, compartmentId: shelf.id });
+  expect(restored.furniture[0].belongings![0].angle).toBeCloseTo(Math.PI / 2);
+});
+
+test("storage proposals respect explicit coordinates, reserved spots and compartment walls", () => {
+  const small = { ...box, width: 0.08, depth: 0.08, height: 0.03 };
+  const piece = desk(small, { ...small, id: "second", compartmentId: shelf.id });
+  const store = { location: "inside", compartmentId: drawer.id, reason: "Keep both chargers together." };
+  const auto = { ...store, id: "second" };
+  const fixed = { ...store, id: "box", x: 0, z: 0, angle: Math.PI / 2 };
+  const review = (...moves: object[]) => reviewLayout({
+    version: 1, apartmentId: "home", furnitureId: piece.id, base: layoutBase(piece), moves,
+  }, "home", piece);
+  const result = review(auto, fixed);
+  expect(result.items[0]).toMatchObject({ x: 0, z: 0, angle: Math.PI / 2 });
+  expect(Math.abs(result.items[1].x)).toBeGreaterThanOrEqual(0.08);
+  expect(piece.belongings![1].compartmentId).toBe(shelf.id);
+  expect(() => review({ ...auto, x: 0 })).toThrow("Specify x");
+  expect(() => review({ ...fixed, x: 0.21 })).toThrow("outside");
+  expect(() => review({ ...fixed, compartmentId: undefined })).toThrow("measured space");
+  expect(() => review({ ...fixed, id: "second" })).toThrow("overlap");
+  expect(() => review({ ...fixed, angle: Infinity })).toThrow("angle");
+  expect(review({ ...fixed, id: "second", x: 0.14 }).items[1].x).toBe(0.14);
+});
+
+test("two exact fits use opposite halves of one drawer and ignore the nearby shelf", () => {
+  const first = { ...box, width: 0.2, depth: 0.2 };
+  const second = { ...first, id: "two" };
+  const nearby = { ...first, id: "nearby", compartmentId: shelf.id, x: -0.1 };
+  expect(placeInSpace(first, drawer, [nearby])).toBeTrue();
+  expect(placeInSpace(second, drawer, [first, nearby])).toBeTrue();
+  expect([first.x, second.x]).toEqual([-0.1, 0.1]);
 });

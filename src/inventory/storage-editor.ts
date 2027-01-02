@@ -1,9 +1,9 @@
 import { createId, MAX_COMPARTMENTS, normalizeCompartmentLabel, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
 import { parseLength, type UnitSystem } from "../maps/units.ts";
-import { formatVolume, removeCompartment, storageUsage } from "./compartments.ts";
+import { storageOpening, formatVolume, removeCompartment, storageUsage } from "./compartments.ts";
 
 export function mountStorage(
-  dialog: HTMLDialogElement, piece: MapFurnitureItem, units: UnitSystem, onChange: () => void,
+  dialog: HTMLDialogElement, piece: MapFurnitureItem, units: UnitSystem, onChange: (spaceId?: string) => void,
 ) {
   const panel = dialog.querySelector<HTMLElement>(".inv-storage")!;
   const add = panel.querySelector("button")!;
@@ -18,8 +18,9 @@ export function mountStorage(
     modal.innerHTML = `
       <header><h2>${space ? "Edit" : "Add"} storage</h2><button class="icon" aria-label="Close storage">✕</button></header>
       <form class="org-content" id="space-form">
-        <p>Measure the usable space inside a drawer, shelf or bin.</p>
-        <div class="inv-fields"><label>Name<input name="label" placeholder="Left drawer" maxlength="80" required autofocus></label></div>
+        <p>Measure the clear space inside. Add each closet shelf as a separate level.</p>
+        <div class="inv-fields"><label>Name<input name="label" placeholder="Left drawer" maxlength="80" required autofocus></label>
+          <label>Type<select name="opening"><option value="top">Drawer</option><option value="front">Closet / shelf</option></select></label></div>
         <div class="inv-fields">${axes.map(axis => `<label>${axis[0].toUpperCase() + axis.slice(1)} (${unit})<input name="${axis}" inputmode="decimal" required></label>`).join("")}</div>
         <p role="alert"></p>
         ${space ? '<p>Removing this space keeps its items in the general Inside location.</p>' : ""}
@@ -32,6 +33,7 @@ export function mountStorage(
     const display = (meters: number) => String(Number((meters / (units === "metric" ? 0.01 : 0.0254)).toFixed(3)));
     if (space) {
       field("label").value = space.label;
+      field("opening").value = storageOpening(space);
       for (const axis of axes) field(axis).value = display(space[axis]);
       modal.querySelector<HTMLButtonElement>(".danger")!.onclick = () => {
         removeCompartment(piece, space.id);
@@ -47,7 +49,7 @@ export function mountStorage(
         field("label").focus();
         return;
       }
-      const next = { id: space?.id ?? createId("space"), label, width: 0, depth: 0, height: 0 };
+      const next: Compartment = { opening: field("opening").value === "front" ? "front" : "top", id: space?.id ?? createId("space"), label, width: 0, depth: 0, height: 0 };
       for (const axis of axes) {
         const raw = field(axis).value.trim();
         const value = space && raw === display(space[axis]) ? space[axis] :
@@ -61,7 +63,7 @@ export function mountStorage(
       }
       if (space) Object.assign(space, next);
       else (piece.compartments ??= []).push(next);
-      onChange();
+      onChange(next.id);
       modal.close();
     };
     modal.querySelector<HTMLButtonElement>(".icon")!.onclick =

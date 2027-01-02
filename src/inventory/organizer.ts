@@ -1,9 +1,12 @@
+import { createLayoutPreview } from "../custom-viewer/layout-preview.ts";
 import { downloadJson } from "../map-editor/export.ts";
 import { furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
 import { formatVolume, inventoryIndex, locationLabel, storageUsage } from "./compartments.ts";
 import type { ApartmentMap, Belonging, MapFurnitureItem } from "../maps/schema.ts";
 import { formatArea, formatLength, type UnitSystem } from "../maps/units.ts";
 import { analyzeApartment, analyzePiece, clearFront, reviewLayout } from "./organization.ts";
+import { MAX_TRANSFER_BYTES, reviewTransfers } from "./transfers.ts";
+import { openStorageView } from "./storage-view.ts";
 import { agentSnapshot } from "./suggestions.ts";
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
@@ -31,7 +34,7 @@ function createReview(title: string, subtitle: string) {
   return { dialog, body: dialog.querySelector<HTMLElement>(".org-content")! };
 }
 
-export function openClutterReview(map: ApartmentMap, units: UnitSystem, open: (piece: MapFurnitureItem, itemId?: string) => void) {
+export function openClutterReview(map: ApartmentMap, units: UnitSystem, open: (piece: MapFurnitureItem, itemId?: string, proposal?: ApartmentMap) => void) {
   const { pieces, onTop, inside, area, coverage } = analyzeApartment(map.furniture);
   const index = inventoryIndex(map);
   const byPiece = new Map(map.furniture.filter(piece => piece.compartments?.length)
@@ -48,11 +51,65 @@ export function openClutterReview(map: ApartmentMap, units: UnitSystem, open: (p
     <p>${area ? `About ${percent(coverage)} of ${formatArea(area, units)} covered across furniture with recorded belongings.` : inside ? "All recorded items are stored inside." : "No belongings recorded yet."}</p>
     ${spaces.length ? `<p>~${formatVolume(free, units)} free across ${spaces.length} measured space${spaces.length === 1 ? "" : "s"} · ${inside - assigned} inside without a specific space</p>` : ""}
     ${warnings ? `<p class="inv-warning">Check measurements in ${warnings} storage space${warnings === 1 ? "" : "s"}.</p>` : ""}
-    </div><h3 role="status"></h3><div class="org-results"></div>`;
+    </div>
+    <details class="org-transfers" ${map.furniture.length < 2 ? "hidden" : ""}>
+      <summary>Review moves between rooms</summary>
+      <p>Use an apartment export with Furnis MCP and ask for propose_transfers. Leave photos and models out of the export unless you want to share them.</p>
+      <button class="secondary" id="org-import-moves">Import moves</button>
+      <input hidden type="file" accept=".json,application/json" aria-label="Apartment moves">
+      <p role="alert"></p>
+      <ol></ol>
+      <button hidden class="pine" id="org-review-moves">Open draft</button>
+    </details>
+    <h3 role="status"></h3><div class="org-results"></div>`;
   const search = body.querySelector("input")!;
   const heading = body.querySelector("h3")!;
   const totals = body.querySelector<HTMLElement>(".org-totals")!;
   const results = body.querySelector(".org-results")!;
+  const transfers = body.querySelector<HTMLDetailsElement>(".org-transfers")!;
+  const upload = transfers.querySelector<HTMLButtonElement>("#org-import-moves")!;
+  const fileInput = transfers.querySelector("input")!;
+  const warning = transfers.querySelector('[role="alert"]')!;
+  const list = transfers.querySelector("ol")!;
+  const review = transfers.querySelector<HTMLButtonElement>("#org-review-moves")!;
+  upload.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file || upload.disabled) return;
+    upload.disabled = true;
+    review.hidden = true;
+    review.onclick = null;
+    list.replaceChildren();
+    warning.textContent = "";
+    try {
+      if (file.size > MAX_TRANSFER_BYTES) throw new Error("Choose a moves file up to 4 MiB.");
+      const text = await file.text();
+      if (!dialog.open || !dialog.isConnected) return;
+      const proposal = reviewTransfers(map, JSON.parse(text));
+      for (const { moved, from, to, reason } of proposal.changes) {
+        const row = document.createElement("li");
+        const label = document.createElement("strong");
+        label.textContent = moved.label;
+        const path = document.createElement("p");
+        path.textContent = `${from} → ${to}`;
+        row.append(label, path, reason);
+        list.append(row);
+      }
+      review.hidden = false;
+      review.textContent = `Open draft with ${proposal.changes.length} move${proposal.changes.length === 1 ? "" : "s"}`;
+      review.onclick = () => {
+        const { target, moved } = proposal.changes[0];
+        dialog.close();
+        open(target, moved.id, proposal.map);
+      };
+    } catch (error) {
+      warning.textContent = error instanceof SyntaxError ? "Choose a valid .moves.json file." :
+        error instanceof Error ? error.message : "Could not read the proposal.";
+    } finally {
+      upload.disabled = false;
+    }
+  };
   function addResult(piece: MapFurnitureItem, label: string, detail: string, stat: string, itemId?: string) {
     const row = document.createElement("button");
     row.className = "org-piece";
@@ -114,9 +171,10 @@ export function openClutterReview(map: ApartmentMap, units: UnitSystem, open: (p
 }
 
 export function openOrganizer(
-  parent: HTMLDialogElement, mapId: string, piece: MapFurnitureItem, units: UnitSystem,
+  parent: HTMLDialogElement, map: ApartmentMap, piece: MapFurnitureItem, units: UnitSystem,
   apply: (items: Belonging[]) => void,
 ) {
+  const mapId = map.id;
   const { width, depth, round, supportsTop } = furnitureSurface(piece);
   const original = piece.belongings ?? [];
   const current = analyzePiece(piece);
@@ -124,6 +182,8 @@ export function openOrganizer(
   const { dialog, body } = createReview("Organize", furnitureLabel(piece));
   body.innerHTML = `
     <div class="org-comparison"><section></section><section></section></div>
+    <button class="secondary" id="org-preview" hidden>Compare in 3D</button>
+    <button class="secondary" id="org-storage" hidden>Compare storage in 3D</button>
     <div class="org-plan" aria-live="polite"></div>
     <details><summary>Compare an agent’s layout</summary>
       <p>Export just this piece and its inventory without photos or models. Connect the file to Furnis MCP and ask your agent to use propose_layout. Your agent may share this data with its provider.</p>
@@ -137,7 +197,9 @@ export function openOrganizer(
     <button class="secondary">Cancel</button><button class="pine" disabled>Apply to draft</button>`;
   dialog.append(footer);
   const [reset, cancel, accept] = footer.querySelectorAll("button");
-  const [download, upload] = body.querySelectorAll("button");
+  const [download, upload] = body.querySelectorAll<HTMLButtonElement>(".org-actions button");
+  const previewButton = body.querySelector<HTMLButtonElement>("#org-preview")!;
+  const storageButton = body.querySelector<HTMLButtonElement>("#org-storage")!;
   const [before, after] = body.querySelectorAll("section");
   const plan = body.querySelector<HTMLElement>(".org-plan")!;
   const alert = body.querySelector('[role="alert"]')!;
@@ -193,6 +255,17 @@ export function openOrganizer(
       (reasons || stats.front > current.front + 0.001 || current.overlaps > 0);
     proposal = useful ? items : undefined;
     accept.disabled = !proposal;
+    previewButton.hidden = !proposal || !changed?.some(item => {
+      const old = original[itemNumbers.get(item.id)! - 1];
+      return item.location === "top" || old.location === "top";
+    });
+    const firstSpace = changed?.find(item => item.compartmentId)?.compartmentId ??
+      changed?.map(item => original[itemNumbers.get(item.id)! - 1]).find(item => item.compartmentId)?.compartmentId;
+    storageButton.hidden = !proposal || !firstSpace;
+    storageButton.onclick = () => {
+      const space = piece.compartments?.find(space => space.id === firstSpace);
+      if (space && proposal) closePreview = openStorageView(dialog, mapId, piece, space, units, proposal);
+    };
     reset.hidden = !supportsTop || !reasons;
     alert.textContent = "";
     plan.replaceChildren();
@@ -244,6 +317,39 @@ export function openOrganizer(
     apply(proposal);
     dialog.close();
   };
+  let closePreview: (() => void) | undefined;
+  previewButton.onclick = async () => {
+    if (!proposal || dialog.querySelector("dialog[open]")) return;
+    const comparison = createLayoutPreview(map, piece, proposal);
+    const modal = document.createElement("dialog");
+    modal.className = "layout-preview";
+    modal.setAttribute("aria-label", "Compare layouts in 3D");
+    modal.innerHTML = '<button class="secondary">Cancel loading 3D preview</button>';
+    let dispose: (() => void) | undefined;
+    function close() {
+      modal.onclose = null;
+      modal.close();
+      dispose?.();
+      modal.remove();
+      closePreview = undefined;
+    }
+    closePreview = close;
+    modal.querySelector("button")!.onclick = close;
+    modal.onclose = close;
+    dialog.append(modal);
+    modal.showModal();
+    try {
+      const { mountLayoutPreview } = await import("../custom-viewer/custom-viewer.ts");
+      if (!modal.open || !modal.isConnected) return;
+      dispose = mountLayoutPreview(modal, comparison, close).dispose;
+      modal.querySelector("canvas")!.focus();
+    } catch (error) {
+      if (!modal.open) return;
+      close();
+      console.warn("Could not start layout preview", error);
+      alert.textContent = "3D preview is unavailable. You can still compare and apply the layout here.";
+    }
+  };
   download.onclick = () => {
     const snapshot = agentSnapshot(mapId, piece);
     const reference = snapshot.furniture[0];
@@ -256,6 +362,7 @@ export function openOrganizer(
     const file = input.files?.[0];
     input.value = "";
     if (!file || upload.disabled) return;
+    storageButton.hidden = previewButton.hidden = true;
     upload.disabled = reset.disabled = accept.disabled = true;
     try {
       if (file.size > 512 * 1024) throw new Error("Choose a layout smaller than 512 KB.");
@@ -278,4 +385,10 @@ export function openOrganizer(
   };
   parent.append(dialog);
   dialog.showModal();
+  function cleanup() {
+    closePreview?.();
+    dialog.remove();
+  }
+  dialog.onclose = cleanup;
+  return cleanup;
 }

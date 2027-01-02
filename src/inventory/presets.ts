@@ -1,5 +1,5 @@
-import { constrainToSurface, fitsSurface, halfExtents } from "../maps/belongings.ts";
-import { createId, type Belonging } from "../maps/schema.ts";
+import { constrainToSurface, fitsSurface, halfExtents, onSurface } from "../maps/belongings.ts";
+import { createId, type Belonging, type Compartment } from "../maps/schema.ts";
 
 type Preset = Pick<Belonging, "label" | "width" | "depth" | "height" | "color">;
 
@@ -32,25 +32,46 @@ export function addFromPreset(
     location: "top",
     ...overrides,
   };
+  if (findSpot(item, items, width, depth, round)) return item;
+  return { ...item, x: 0, z: 0, location: "inside" };
+}
+
+export function findSpot(item: Belonging, items: Belonging[], width: number, depth: number, round = false) {
   constrainToSurface(item, width, depth, round);
   if (fitsSurface(item, width, depth, round)) {
     const half = halfExtents(item);
     // Conservatively leave space for the projected extents of rotated objects.
-    const occupied = items.filter(other => other.location === "top").map(other => {
+    const occupied = items.filter(other => other !== item && onSurface(other, item.compartmentId)).map(other => {
       const bounds = halfExtents(other);
       return { x: other.x, z: other.z, dx: bounds.x + half.x, dz: bounds.z + half.z };
     });
-    // Try the requested position or the center first. A bounded grid keeps adding an item cheap even on a large surface.
-    for (let i = -1; i < 21 * 21; i++) {
+    // Fill storage from the back corner so a centered item won't block two exact fits.
+    // On a tabletop, try the requested position before searching the same bounded grid.
+    for (let i = item.compartmentId ? 0 : -1; i < 21 * 21; i++) {
       if (i >= 0) {
         item.x = ((i % 21) / 20 - 0.5) * (width - 2 * half.x);
         item.z = (Math.floor(i / 21) / 20 - 0.5) * (depth - 2 * half.z);
         constrainToSurface(item, width, depth, round);
       }
-      if (!occupied.some(o => Math.abs(o.x - item.x) < o.dx && Math.abs(o.z - item.z) < o.dz)) {
-        return item;
+      if (!occupied.some(o => Math.abs(o.x - item.x) + 1e-9 < o.dx && Math.abs(o.z - item.z) + 1e-9 < o.dz)) {
+        return true;
       }
     }
   }
-  return { ...item, x: 0, z: 0, location: "inside" };
+  return false;
+}
+
+/** Try both orientations. Manual assignments stay in the space even if they need adjustment. */
+export function placeInSpace(item: Belonging, space: Compartment, items: Belonging[]) {
+  item.location = "inside";
+  item.compartmentId = space.id;
+  const angle = item.angle;
+  for (const rotation of [angle, (angle + Math.PI / 2) % (2 * Math.PI)]) {
+    item.x = item.z = 0;
+    item.angle = rotation;
+    if (findSpot(item, items, space.width, space.depth)) return true;
+  }
+  item.x = item.z = 0;
+  item.angle = angle;
+  return false;
 }

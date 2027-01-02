@@ -1,7 +1,7 @@
 import type { ApartmentSession } from "../maps/attachment-session.ts";
 import { openClutterReview } from "../inventory/organizer.ts";
 import { openInventory } from "../inventory/editor.ts";
-import { attachmentIds, furnitureLabel, furnitureSurface } from "../maps/belongings.ts";
+import { attachmentIds, furnitureLabel } from "../maps/belongings.ts";
 import { deleteModels } from "../models/storage.ts";
 import { exportPlan } from "./export.ts";
 import { importApartmentFile } from "../photos/backup.ts";
@@ -630,18 +630,16 @@ export function mountMapEditor(
     inspector.scrollTop = 0;
   }
 
-  function updatePiece(next: MapFurnitureItem) {
-    const index = map.furniture.findIndex(piece => piece.id === next.id);
-    if (index < 0) return;
-    pushUndo();
-    map.furniture[index] = next;
-    commitChange(false);
-  }
-
-  function manageBelongings(item: MapFurnitureItem, initialItemId?: string) {
+  function manageBelongings(item: MapFurnitureItem, initialItemId?: string, inventoryMap = map) {
     importRevision++;
     closeInventory = openInventory({
-      mapId: map.id, item, initialItemId, ...furnitureSurface(item), units: unit, onSave: updatePiece,
+      map: inventoryMap, item, initialItemId, units: unit,
+      onSave(furniture, activeId) {
+        pushUndo();
+        map.furniture = furniture;
+        selectedFurnitureId = activeId;
+        commitChange(false);
+      },
     });
   }
 
@@ -997,9 +995,9 @@ export function mountMapEditor(
         if (tool !== "furnish") setTool("furnish");
       }, selectFurniture, () => {
         importRevision++;
-        closeInventory = openClutterReview(map, unit, (piece, itemId) => {
+        closeInventory = openClutterReview(map, unit, (piece, itemId, proposal) => {
           selectFurniture(piece);
-          manageBelongings(piece, itemId);
+          manageBelongings(piece, itemId, proposal);
         });
       });
   }

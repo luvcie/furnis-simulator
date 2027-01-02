@@ -1,27 +1,27 @@
 import { mountModel } from "../models/attachment.ts";
-import { locationLabel, storageUsage } from "./compartments.ts";
+import { inventoryDraft } from "./transfers.ts";
+import { fillFurnitureMenu, openMoveDialog } from "./move-dialog.ts";
+import { furnitureRoom, locationLabel, storageUsage } from "./compartments.ts";
+import { openStorageView } from "./storage-view.ts";
+import { countOverlaps } from "./organization.ts";
 import { mountStorage } from "./storage-editor.ts";
 import { openOrganizer, positionFootprint } from "./organizer.ts";
 import { openPhotoAssistant } from "./photo-assistant.ts";
 import { deleteModels } from "../models/storage.ts";
 import { deletePhotos } from "../photos/storage.ts";
-import { attachmentIds, constrainToSurface, fitsSurface, furnitureLabel, surfaceCoverage } from "../maps/belongings.ts";
-import { MAX_BELONGINGS_PER_PIECE, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
+import { attachmentIds, constrainToSurface, fitsSurface, furnitureLabel, furnitureSurface, onSurface, surfaceCoverage } from "../maps/belongings.ts";
+import { MAX_BELONGINGS_PER_PIECE, type ApartmentMap, type Belonging, type Compartment, type MapFurnitureItem } from "../maps/schema.ts";
 import { formatLength, parseLength, type UnitSystem } from "../maps/units.ts";
 import { mountPhotos } from "../photos/gallery.ts";
-import { addFromPreset, presets } from "./presets.ts";
+import { addFromPreset, placeInSpace, presets } from "./presets.ts";
 import "./editor.css";
 
 interface InventoryOptions {
-  mapId: string;
+  map: ApartmentMap;
   item: MapFurnitureItem;
   initialItemId?: string;
-  supportsTop: boolean;
-  width: number;
-  depth: number;
-  round?: boolean;
   units: UnitSystem;
-  onSave: (item: MapFurnitureItem) => void;
+  onSave: (furniture: MapFurnitureItem[], activeId: string) => void;
 }
 
 const icons: Record<Belonging["kind"], string> = {
@@ -35,35 +35,91 @@ const icons: Record<Belonging["kind"], string> = {
   box: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5",
 };
 
-export function openInventory({ mapId, item, initialItemId, width, depth, round, supportsTop, units, onSave }: InventoryOptions) {
-  const draft = structuredClone(item);
-  const items = (draft.belongings ??= []);
-  const title = furnitureLabel(draft);
-  const unit = units === "metric" ? "cm" : "in";
+export function openInventory({ map, item, initialItemId, units, onSave }: InventoryOptions) {
+  const draft = inventoryDraft(map);
   const dialog = document.createElement("dialog");
   dialog.className = "inventory";
-  dialog.setAttribute("aria-labelledby", "inv-title");
+  // Uploads belong to the whole edit, even after moving an item to another piece.
+  const newPhotos = new Set<string>();
+  const newModels = new Set<string>();
+  let unmount: (() => void) | undefined;
+
+  function show(pieceId: string, selectedId?: string, message = "") {
+    unmount?.();
+    const piece = draft.edit(pieceId);
+    unmount = mountPiece(dialog, draft, piece, selectedId, units, newPhotos, newModels, show, () => {
+      const keep = attachmentIds(draft.map);
+      for (const id of keep.photos) newPhotos.delete(id);
+      for (const id of keep.models) newModels.delete(id);
+      onSave(draft.map.furniture, pieceId);
+      dialog.close();
+    });
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector("#inv-status")!.textContent = message;
+    if (selectedId) {
+      const row = dialog.querySelector<HTMLButtonElement>('.inv-list [aria-pressed="true"]');
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    } else {
+      dialog.querySelector<HTMLElement>("#inv-piece")!.focus();
+    }
+  }
+
+  function cleanup() {
+    if (!dialog.isConnected) return;
+    dialog.onclose = null;
+    dialog.close();
+    unmount?.();
+    void Promise.all([deletePhotos(map.id, [...newPhotos]), deleteModels(map.id, [...newModels])])
+      .catch(error => console.warn("Draft attachment cleanup failed", error));
+    dialog.remove();
+  }
+  dialog.onkeydown = event => event.stopPropagation();
+  dialog.onclose = cleanup;
+  document.body.append(dialog);
+  show(item.id, initialItemId);
+  return cleanup;
+}
+
+function mountPiece(
+  dialog: HTMLDialogElement, session: ReturnType<typeof inventoryDraft>, draft: MapFurnitureItem,
+  initialItemId: string | undefined, units: UnitSystem, newPhotos: Set<string>, newModels: Set<string>,
+  show: (pieceId: string, selectedId?: string, message?: string) => void, saveDraft: () => void,
+) {
+  const { map } = session;
+  const mapId = map.id;
+  const items = (draft.belongings ??= []);
+  const title = furnitureLabel(draft);
+  dialog.setAttribute("aria-label", "Inventory · " + title);
+  const unit = units === "metric" ? "cm" : "in";
+  const { supportsTop, ...top } = furnitureSurface(draft);
+  let { width, depth, round } = top;
   dialog.innerHTML = `
     <header>
-      <div><p>Inventory</p><h2 id="inv-title"></h2></div>
+      <div><p id="inv-room"></p><select id="inv-piece" aria-label="Switch furniture"></select></div>
       <button class="secondary" id="inv-assistant">Photo assistant</button>
       <button class="icon" aria-label="Close without saving" id="inv-close">✕</button>
     </header>
     <div class="inv-body">
       <section class="inv-overview">
-        <div class="inv-line"><h3>Top view</h3><span id="inv-size"></span></div>
+        <div class="inv-line" id="inv-surfaces">
+          <h3>Top view</h3><select aria-label="Surface to arrange" id="inv-surface"></select>
+          <button class="secondary" id="inv-inside-view">View in 3D</button>
+        </div>
+        <div class="inv-line"><span id="inv-size"></span><button class="secondary" id="inv-move" hidden>Move selected here</button></div>
         <div class="inv-stage">
           <div class="inv-board" role="group" aria-label="Furniture surface" aria-describedby="inv-help"></div>
         </div>
         <div class="inv-line">
           <span id="inv-coverage"></span><meter min="0" max="1" aria-label="Estimated surface coverage"></meter>
         </div>
+        <p id="inv-issues" class="inv-warning" role="status" hidden></p>
         <button class="secondary" id="inv-organize" hidden>Organize</button>
         <p id="inv-help">Drag an item, click to place it or use the arrow keys to move it.</p>
-        <h3>Add an item</h3>
+        <h3 id="inv-add-title">Add an item</h3>
         <div class="inv-presets"></div>
         <div class="inv-storage">
-          <div class="inv-line"><h3>Drawers & shelves</h3><button class="secondary">+ Add storage</button></div>
+          <div class="inv-line"><h3>Drawers & closets</h3><button class="secondary">+ Add storage</button></div>
           <div class="inv-spaces"></div>
         </div>
         <div id="inv-furniture-photos"></div>
@@ -74,7 +130,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
         <p id="inv-empty">Pick an item to add it here. Choose Box for anything else and give it a name.</p>
         <div class="inv-list"></div>
         <form hidden>
-          <div class="inv-line"><h3>Item details</h3><button type="button" class="danger">Remove</button></div>
+          <div class="inv-line"><h3>Item details</h3><button type="button" class="secondary" id="inv-transfer">Move to…</button><button type="button" class="danger">Remove</button></div>
           <div class="inv-fields">
             <label>Name<input name="label" required maxlength="120"></label>
             <label>Color<input name="color" type="color"></label>
@@ -116,46 +172,109 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
   let unmountItemModel: (() => void) | undefined;
   let unmountItemPhotos: (() => void) | undefined;
   let uploads = 0;
-  // Only files created by this dialog are safe to remove before the last tab closes.
-  const newPhotos = new Set<string>();
-  const newModels = new Set<string>();
   const trackPhoto = (id: string) => newPhotos.add(id);
   const trackModel = (id: string) => newModels.add(id);
 
-  find("#inv-title").textContent = title;
-  find("#inv-size").textContent = `${formatLength(width, units)} × ${formatLength(depth, units)}`;
-  board.style.setProperty("--aspect", String(width / depth));
-  if (round) board.style.borderRadius = "50%";
-  if (!supportsTop) {
-    for (const entry of items) entry.location = "inside";
-    find("#inv-help").textContent = "This piece has no supporting surface. Items are stored inside.";
-    find(".inv-stage").hidden = true;
-    find("#inv-size").parentElement!.hidden = true;
-    coverage.parentElement!.hidden = true;
-    find<HTMLOptionElement>('option[value="top"]').disabled = true;
-  }
-
+  const picker = find<HTMLSelectElement>("#inv-piece");
+  const transfer = find<HTMLButtonElement>("#inv-transfer");
+  const room = furnitureRoom(map, draft);
+  find("#inv-room").textContent = room ? "Inventory · " + room.name : "Inventory";
+  fillFurnitureMenu(picker, map);
+  picker.value = draft.id;
+  transfer.hidden = map.furniture.length < 2;
+  picker.onchange = () => {
+    if (uploads || !form.hidden && !form.reportValidity()) {
+      picker.value = draft.id;
+      return;
+    }
+    show(picker.value);
+  };
+  transfer.onclick = () => {
+    const item = selected;
+    if (!item || uploads || !form.reportValidity()) return;
+    openMoveDialog(dialog, map, draft, item, units, (targetId, destination) => {
+      const moved = session.move(draft.id, item.id, targetId, destination);
+      show(targetId, moved.id, `Moved ${item.label} from ${title}. Save inventory to keep the changes.`);
+    });
+  };
+  const surfaces = find<HTMLSelectElement>("#inv-surface");
+  const inspect = find<HTMLButtonElement>("#inv-inside-view");
+  const moveHere = find<HTMLButtonElement>("#inv-move");
   const locationField = find<HTMLSelectElement>('[name="location"]');
   const locationValue = (entry: Belonging) => entry.compartmentId ? "space:" + entry.compartmentId : entry.location;
-  const refreshStorage = mountStorage(dialog, draft, units, () => {
+  const spaceFor = (id?: string) => draft.compartments?.find(space => space.id === id);
+  let activeSpace: Compartment | undefined;
+  let closeStorage: (() => void) | undefined;
+
+  function showSurface(space?: Compartment) {
+    activeSpace = space ?? (supportsTop ? undefined : draft.compartments?.[0]);
+    const visible = supportsTop || !!activeSpace;
+    width = activeSpace?.width ?? top.width;
+    depth = activeSpace?.depth ?? top.depth;
+    round = !activeSpace && top.round;
+    const label = activeSpace?.label ?? "On top";
+    board.setAttribute("aria-label", label);
+    board.style.setProperty("--aspect", String(width / depth));
+    board.style.borderRadius = round ? "50%" : "";
+    board.classList.toggle("inv-interior", !!activeSpace);
+    surfaces.value = activeSpace?.id ?? "";
+    surfaces.hidden = !draft.compartments?.length;
+    find("#inv-surfaces h3").hidden = !surfaces.hidden;
+    inspect.hidden = !activeSpace;
+    find("#inv-add-title").textContent = activeSpace ? "Add to " + activeSpace.label : "Add an item";
+    find("#inv-surfaces").hidden = find(".inv-stage").hidden = !visible;
+    find("#inv-size").parentElement!.hidden = coverage.parentElement!.hidden = !visible;
+    find("#inv-size").textContent = [width, depth, ...(activeSpace ? [activeSpace.height] : [])]
+      .map(value => formatLength(value, units)).join(" × ");
+    find("#inv-help").textContent = visible ? "Drag an item, click to place it or use the arrow keys to move it." :
+      "Add a drawer or closet shelf to arrange items inside.";
+    for (const entry of entries.keys()) refreshEntry(entry);
+    refreshCoverage();
+  }
+
+  surfaces.onchange = () => showSurface(spaceFor(surfaces.value));
+  inspect.onclick = () => {
+    if (activeSpace && !uploads && (form.hidden || form.reportValidity())) {
+      closeStorage = openStorageView(dialog, mapId, draft, activeSpace, units);
+    }
+  };
+  moveHere.onclick = () => {
+    if (!selected || !form.reportValidity()) return;
+    locationField.value = activeSpace ? "space:" + activeSpace.id : "top";
+    locationField.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  find<HTMLOptionElement>('option[value="top"]').disabled = !supportsTop;
+  const refreshStorage = mountStorage(dialog, draft, units, id => {
+    const changed = spaceFor(id);
+    if (changed) {
+      for (const entry of items) {
+        if (entry.compartmentId === id) constrainToSurface(entry, changed.width, changed.depth);
+      }
+    }
     refreshLocations();
+    showSurface(changed ?? spaceFor(activeSpace?.id));
     updateCount();
-    for (const entry of items) refreshEntry(entry);
     if (selected) placementHint(selected);
   });
 
   function refreshLocations() {
     locationField.length = 2;
-    for (const space of draft.compartments ?? []) locationField.add(new Option(space.label, "space:" + space.id));
+    surfaces.length = 0;
+    if (supportsTop) surfaces.add(new Option("On top", ""));
+    for (const space of draft.compartments ?? []) {
+      locationField.add(new Option(space.label, "space:" + space.id));
+      surfaces.add(new Option(space.label, space.id));
+    }
     if (selected) locationField.value = locationValue(selected);
     locationField.disabled = !supportsTop && !draft.compartments?.length;
     refreshStorage();
   }
   refreshLocations();
+  showSurface();
 
   function uploadChanged(busy: boolean) {
     uploads += busy ? 1 : -1;
-    save.disabled = assistant.disabled = organize.disabled = uploads > 0;
+    picker.disabled = transfer.disabled = save.disabled = inspect.disabled = assistant.disabled = organize.disabled = uploads > 0;
     status.textContent = uploads ? "Saving attachments…" : "";
   }
 
@@ -177,21 +296,25 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     // The assistant checks the full selection against the remaining capacity before calling back.
     openPhotoAssistant(dialog, mapId, draft, units, additions => {
       for (const entry of additions) {
+        if (activeSpace) placeInSpace(entry, activeSpace, items);
         items.push(entry);
         createEntry(entry);
       }
       select(additions[0]);
       updateCount();
       refreshCoverage();
+      refreshStorage();
       const stored = additions.filter(entry => entry.location === "inside").length;
-      status.textContent = `${additions.length} added to draft.${stored ? " No space on top for " + stored + ", stored inside." : ""}`;
+      status.textContent = activeSpace ? `${additions.length} added to ${activeSpace.label}.` :
+        `${additions.length} added to draft.${stored ? " No space on top for " + stored + ", stored inside." : ""}`;
       entries.get(additions[0])!.row.scrollIntoView({ block: "nearest" });
     });
   };
 
+  let closeOrganizer: (() => void) | undefined;
   organize.onclick = () => {
     if (uploads || !form.hidden && !form.reportValidity()) return;
-    openOrganizer(dialog, mapId, draft, units, proposal => {
+    closeOrganizer = openOrganizer(dialog, map, draft, units, proposal => {
       for (const [index, { location, compartmentId, x, z, angle }] of proposal.entries()) {
         const entry = items[index];
         Object.assign(entry, { location, compartmentId, x, z, angle });
@@ -203,13 +326,30 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
         placementHint(selected);
       }
       refreshStorage();
-      refreshCoverage();
+      showSurface(spaceFor(selected?.compartmentId));
       status.textContent = "Layout applied to draft. Save inventory to keep it.";
     });
   };
 
   function refreshCoverage() {
-    const fraction = surfaceCoverage(items, width, depth, round);
+    moveHere.hidden = !selected || onSurface(selected, activeSpace?.id);
+    const fraction = surfaceCoverage(items, width, depth, round, activeSpace?.id);
+    const issues = find("#inv-issues");
+    issues.hidden = true;
+    if (activeSpace) {
+      const space = activeSpace;
+      const contents = items.filter(item => onSurface(item, space.id));
+      const overlap = countOverlaps(contents);
+      const outside = contents.filter(item => item.height > space.height + 1e-9 || !fitsSurface(item, width, depth));
+      const warnings = [];
+      if (outside.length) {
+        const name = outside.length === 1 ? outside[0].label : `${outside.length} items`;
+        warnings.push(`Check dimensions or rotation for ${name}.`);
+      }
+      if (overlap) warnings.push(`${overlap} overlapping pair${overlap === 1 ? "" : "s"}. Drag items apart.`);
+      issues.textContent = warnings.join(" ");
+      issues.hidden = !warnings.length;
+    }
     coverage.value = fraction;
     find("#inv-coverage").textContent = `About ${Math.round(fraction * 100)}% covered`;
   }
@@ -226,7 +366,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     row.style.setProperty("--swatch", item.color);
     shape.setAttribute("aria-label", `Position ${item.label}`);
     shape.title = item.label;
-    shape.hidden = item.location === "inside";
+    shape.hidden = !onSurface(item, activeSpace?.id);
     shape.style.backgroundColor = item.color;
     position(item);
   }
@@ -272,10 +412,10 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
       const space = storageUsage(draft).find(space => space.id === item.compartmentId);
       hint.textContent = space?.overCapacity || space?.oversized
         ? `Check ${space.label}. ${space.overCapacity ? "The items exceed its volume." : "An item may be too large."}`
-        : `Stored in ${locationLabel(draft, item)}. Hidden in the 3D view.`;
+        : `Stored in ${locationLabel(draft, item)}.`;
     } else if (!supportsTop) {
       hint.textContent = "";
-    } else if (!fitsSurface(item, width, depth, round)) {
+    } else if (!fitsSurface(item, top.width, top.depth, top.round)) {
       hint.textContent = "Too large for the surface. Resize or rotate the item before placing it on top.";
     } else {
       hint.textContent = item.location === "inside" ? "Stored inside and hidden in the 3D view." : "";
@@ -284,8 +424,11 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
   }
 
   function select(item?: Belonging): boolean {
+    if (item !== selected && (uploads || !form.hidden && !form.reportValidity())) return false;
+    if (item && (item.location === "top" || item.compartmentId) && !onSurface(item, activeSpace?.id)) {
+      showSurface(spaceFor(item.compartmentId));
+    }
     if (item === selected) return true;
-    if (uploads || !form.hidden && !form.reportValidity()) return false;
     unmountItemPhotos?.();
     unmountItemPhotos = undefined;
     unmountItemModel?.();
@@ -298,6 +441,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
       entry.shape.setAttribute("aria-pressed", String(changed === item));
     }
     selected = item;
+    moveHere.hidden = !selected || onSurface(selected, activeSpace?.id);
     form.hidden = !item;
     if (!item) return true;
     field("label").value = item.label;
@@ -327,14 +471,17 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     button.setAttribute("aria-label", `Add ${presets[kind].label}`);
     button.onclick = () => {
       if (uploads || !form.hidden && !form.reportValidity()) return;
-      const item = addFromPreset(kind, items, supportsTop ? width : 0, depth, round);
+      const item = addFromPreset(kind, items, !activeSpace && supportsTop ? width : 0, depth, round);
+      if (activeSpace) placeInSpace(item, activeSpace, items);
       items.push(item);
+      if (activeSpace) refreshStorage();
       createEntry(item);
       select(item);
       updateCount();
       refreshCoverage();
       entries.get(item)!.row.scrollIntoView({ block: "nearest" });
-      status.textContent = item.location === "inside" ? "No free spot found. Added inside." : `${item.label} added`;
+      status.textContent = activeSpace ? `${item.label} added to ${activeSpace.label}` :
+        item.location === "inside" ? "No free spot found. Added inside." : `${item.label} added`;
     };
     find(".inv-presets").append(button);
   }
@@ -345,6 +492,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     const input = event.target as HTMLInputElement;
     const key = input.name;
     const previousSpace = selected.compartmentId;
+    const oldX = selected.x, oldZ = selected.z;
     if (key === "label") {
       const label = input.value.trim();
       input.setCustomValidity(label ? "" : "Enter a name.");
@@ -356,6 +504,11 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
       status.textContent = "";
       selected.location = input.value === "top" ? "top" : "inside";
       selected.compartmentId = input.value.startsWith("space:") ? input.value.slice(6) : undefined;
+      const destination = spaceFor(selected.compartmentId);
+      if (destination) {
+        placeInSpace(selected, destination, items);
+        field("angle").value = String(Number((selected.angle * 180 / Math.PI).toFixed(3)));
+      }
     } else if (key === "angle") {
       if (!input.validity.valid) return;
       selected.angle = Number(input.value) * Math.PI / 180;
@@ -369,17 +522,22 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
       input.setCustomValidity("");
       selected[key] = meters;
     }
-    constrainToSurface(selected, width, depth, round);
-    if (selected.location === "top" && (!supportsTop || !fitsSurface(selected, width, depth, round))) {
+    const space = spaceFor(selected.compartmentId);
+    if (space) constrainToSurface(selected, space.width, space.depth);
+    else if (selected.location === "top") constrainToSurface(selected, top.width, top.depth, top.round);
+    if (selected.location === "top" && (!supportsTop || !fitsSurface(selected, top.width, top.depth, top.round))) {
+      selected.x = oldX;
+      selected.z = oldZ;
       selected.location = "inside";
       selected.compartmentId = previousSpace;
       locationField.value = locationValue(selected);
       if (previousSpace) status.textContent = "Too large for the surface. Kept in its storage space.";
     }
+    if (key === "location") showSurface(spaceFor(selected.compartmentId));
     placementHint(selected);
     refreshEntry(selected);
     if (key === "location" || key === "width" || key === "depth" || key === "height") refreshStorage();
-    if (key !== "label" && key !== "color" && key !== "height") refreshCoverage();
+    if (key !== "location" && key !== "color" && (key !== "label" || activeSpace)) refreshCoverage();
   };
 
   find("form .danger").onclick = () => {
@@ -403,7 +561,7 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     if (!event.isPrimary || event.button !== 0) return;
     const hit = (event.target as Element).closest("button");
     const item = hit ? items.find(entry => entries.get(entry)!.shape === hit) : selected;
-    if (!item || item.location !== "top" || !select(item)) return;
+    if (!item || !onSurface(item, activeSpace?.id) || !select(item)) return;
     entries.get(item)!.shape.focus({ preventScroll: true });
     const rect = board.getBoundingClientRect();
     const offsetX = hit ? item.x - ((event.clientX - rect.left) / rect.width - 0.5) * width : 0;
@@ -424,43 +582,21 @@ export function openInventory({ mapId, item, initialItemId, width, depth, round,
     };
   };
 
-  function cleanup() {
-    // Unmount aborts in-flight writes and rolls back any uploads that finish after cancellation.
-    unmountFurnitureModel?.();
-    unmountItemModel?.();
-    unmountFurniturePhotos();
-    unmountItemPhotos?.();
-    void Promise.all([deletePhotos(mapId, [...newPhotos]), deleteModels(mapId, [...newModels])])
-      .catch(error => console.warn("Draft attachment cleanup failed", error));
-    dialog.remove();
-  }
-  dialog.onkeydown = event => event.stopPropagation();
-  dialog.onclose = cleanup;
   find("#inv-close").onclick = find("#inv-cancel").onclick = () => dialog.close();
   save.onclick = () => {
     if (uploads || !form.hidden && !form.reportValidity()) return;
-    const keep = attachmentIds({ furniture: [draft] });
-    for (const id of keep.photos) newPhotos.delete(id);
-    for (const id of keep.models) newModels.delete(id);
-    onSave(draft);
-    dialog.close();
+    saveDraft();
   };
   items.forEach(createEntry);
   updateCount();
   select(items.find(entry => entry.id === initialItemId) ?? items[0]);
   refreshCoverage();
-  document.body.append(dialog);
-  dialog.showModal();
-  if (initialItemId && selected) {
-    const row = entries.get(selected)!.row;
-    row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
-  }
   return () => {
-    if (!dialog.isConnected) return;
-    // Teardown aborts uploads immediately instead of waiting for the queued close event.
-    dialog.onclose = null;
-    dialog.close();
-    cleanup();
+    closeStorage?.();
+    closeOrganizer?.();
+    unmountFurnitureModel?.();
+    unmountItemModel?.();
+    unmountFurniturePhotos();
+    unmountItemPhotos?.();
   };
 }

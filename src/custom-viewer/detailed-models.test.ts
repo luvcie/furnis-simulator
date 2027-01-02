@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { Box3, Group, InstancedMesh, Mesh, Vector3 } from "three";
-import type { Belonging, MapFurnitureItem } from "../maps/schema.ts";
+import { createBlankMap, type Belonging, type MapFurnitureItem } from "../maps/schema.ts";
 import { tetrahedronGlb } from "../models/glb-fixture.ts";
+import { storageContents } from "./storage-scene.ts";
+import { createLayoutPreview } from "./layout-preview.ts";
 import { ApartmentModels } from "./detailed-models.ts";
 import { buildCustomFurnitureMesh } from "./furniture-mesh.ts";
 
@@ -151,5 +153,73 @@ test("only surface items render before and after a sibling's GLB loads", async (
   expect(after.group.children.filter(child => child instanceof Group)).toHaveLength(1);
   expect(piece.belongings).toHaveLength(3);
   after.dispose();
+  library.dispose();
+});
+
+test("layout comparison keeps the draft intact and loads models visible in either layout once", async () => {
+  const map = createBlankMap();
+  const other = { ...desk, id: "another", modelId: undefined, belongings: [] };
+  map.furniture = [other, { ...desk, belongings: [] }];
+  const stored: Belonging = { ...mug, id: "stored", modelId: "stored", location: "inside" };
+  const draft = { ...desk, belongings: [mug, { ...stored, id: "spare", modelId: "spare" }, stored] };
+  const proposal: Belonging[] = [
+    { ...mug, location: "inside", compartmentId: "drawer" },
+    { ...draft.belongings[1], location: "top", x: 0.4, z: -0.2, angle: 0 },
+    stored,
+  ];
+  const originals = structuredClone({ map, draft, proposal });
+  const preview = createLayoutPreview(map, draft, proposal);
+  expect(preview.map.furniture).toEqual([draft, other]);
+  expect(preview.piece.belongings[0]).not.toBe(mug);
+  const library = new ApartmentModels(preview.visible);
+  const reads: string[] = [];
+  const load = library.load(map.id, preview.map.furniture, () => {}, reason => { throw new Error(reason); },
+    async (_, id) => {
+      reads.push(id);
+      return new Blob([tetrahedronGlb()]);
+    });
+  preview.select("proposed");
+  await load;
+  for (const layout of ["proposed", "current", "proposed"] as const) {
+    preview.select(layout);
+    const expected = layout === "current" ? draft.belongings : proposal;
+    expect(preview.piece.belongings).toEqual(expected);
+    const visible = expected.find(item => item.location === "top")!;
+    const built = buildCustomFurnitureMesh(preview.piece, "pearl", library);
+    const models = built.group.children.filter(child => child instanceof Group);
+    expect(models).toHaveLength(2); // Desk and the mug on top.
+    expect(models[1].position.toArray()).toEqual([visible.x, built.surfaceY, visible.z]);
+    expect(models[1].rotation.y).toBe(visible.angle);
+    built.dispose();
+  }
+  expect(reads).toEqual(["shared", "spare"]);
+  expect({ map, draft, proposal }).toEqual(originals);
+  library.dispose();
+});
+
+test("opening a drawer loads only models needed in this drawer across the two layouts", async () => {
+  const space = { id: "left", label: "Left", width: 0.6, depth: 0.4, height: 0.25 };
+  const inside: Belonging = { ...mug, id: "inside", location: "inside", compartmentId: space.id, modelId: "old" };
+  const other = { ...inside, id: "other", compartmentId: "right", modelId: "elsewhere" };
+  const piece = { ...desk, modelId: "furniture", belongings: [inside, other, mug] };
+  const proposal = [{ ...mug, id: inside.id, modelId: inside.modelId }, other, { ...inside, id: mug.id, x: 0.18, modelId: mug.modelId }];
+  const preview = storageContents(piece, space, proposal);
+  const library = new ApartmentModels();
+  const reads: string[] = [];
+  await library.load("map", [preview.piece], () => {}, reason => { throw new Error(reason); },
+    async (_, id) => {
+      reads.push(id);
+      return new Blob([tetrahedronGlb()]);
+    });
+  expect(reads).toEqual(["old", "shared"]);
+  const current = preview.select(false);
+  expect(current.map(item => item.id)).toEqual(["inside"]);
+  const proposed = preview.select(true);
+  expect(proposed.map(item => item.id)).toEqual(["cup"]);
+  expect(proposed[0].x).toBe(0.18);
+  expect(library.instantiate(proposed[0], mug, desk.id)).toBeDefined();
+  expect(preview.select(false)[0]).toBe(current[0]);
+  expect(inside.location).toBe("inside");
+  expect(mug.x).toBe(-0.3);
   library.dispose();
 });
